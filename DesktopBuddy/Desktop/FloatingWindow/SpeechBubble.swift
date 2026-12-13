@@ -97,19 +97,20 @@ struct SpeechBubbleView: View {
     }
 }
 
-/// Rounded rectangle with a small tail pointing down at the robot.
+/// Rounded rectangle with a small centred tail pointing down at the robot, as one outline.
 nonisolated struct BubbleShape: Shape {
     var tail: CGFloat
 
     func path(in rect: CGRect) -> Path {
-        let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
-        var path = Path(roundedRect: body, cornerRadius: min(16, body.height / 2), style: .continuous)
-        var t = Path()
-        t.move(to: CGPoint(x: body.midX - tail, y: body.maxY - 1))
-        t.addQuadCurve(to: CGPoint(x: body.midX + 2, y: body.maxY + tail), control: CGPoint(x: body.midX - 1, y: body.maxY + 2))
-        t.addQuadCurve(to: CGPoint(x: body.midX + tail * 0.6, y: body.maxY - 1), control: CGPoint(x: body.midX + 4, y: body.maxY + 2))
+        let radius = min(16, rect.height / 2)
+        let body = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let t = CGMutablePath()
+        t.move(to: CGPoint(x: rect.midX - tail, y: rect.maxY - 2))
+        t.addQuadCurve(to: CGPoint(x: rect.midX, y: rect.maxY + tail),
+                       control: CGPoint(x: rect.midX - tail * 0.2, y: rect.maxY + tail * 0.3))
+        t.addQuadCurve(to: CGPoint(x: rect.midX + tail, y: rect.maxY - 2),
+                       control: CGPoint(x: rect.midX + tail * 0.2, y: rect.maxY + tail * 0.3))
         t.closeSubpath()
-        path.addPath(t)
-        return path
+        return Path(body.union(t))
     }
 }

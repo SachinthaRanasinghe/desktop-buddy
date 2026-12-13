@@ -257,27 +257,28 @@ final class RobotRig {
     }
 
     private func buildMug(in arm: SCNNode) {
-        let ceramic = RobotMaterials.shell()
-        let cup = SCNNode(geometry: SCNTube(innerRadius: 0.075, outerRadius: 0.09, height: 0.17))
+        let ceramic = RobotMaterials.glossyColor(NSColor(calibratedRed: 0.42, green: 0.45, blue: 1.0, alpha: 1))
+        let cup = SCNNode(geometry: SCNTube(innerRadius: 0.095, outerRadius: 0.115, height: 0.22))
         cup.geometry?.materials = [ceramic]
-        let bottom = SCNNode(geometry: SCNCylinder(radius: 0.09, height: 0.02))
+        let bottom = SCNNode(geometry: SCNCylinder(radius: 0.115, height: 0.02))
         bottom.geometry?.materials = [ceramic]
-        bottom.position = SCNVector3(0, -0.075, 0)
-        let coffee = SCNNode(geometry: SCNCylinder(radius: 0.076, height: 0.01))
+        bottom.position = SCNVector3(0, -0.1, 0)
+        let coffee = SCNNode(geometry: SCNCylinder(radius: 0.096, height: 0.01))
         let coffeeMaterial = SCNMaterial()
         coffeeMaterial.lightingModel = .physicallyBased
         coffeeMaterial.diffuse.contents = NSColor(calibratedRed: 0.28, green: 0.16, blue: 0.09, alpha: 1)
         coffeeMaterial.roughness.contents = 0.2
         coffee.geometry?.materials = [coffeeMaterial]
-        coffee.position = SCNVector3(0, 0.05, 0)
-        let band = SCNNode(geometry: SCNTube(innerRadius: 0.089, outerRadius: 0.093, height: 0.035))
-        band.geometry?.materials = [RobotMaterials.glow(RobotMaterials.accentBlue, intensity: 1)]
-        let handle = SCNNode(geometry: SCNTorus(ringRadius: 0.045, pipeRadius: 0.014))
+        coffee.position = SCNVector3(0, 0.08, 0)
+        let band = SCNNode(geometry: SCNTube(innerRadius: 0.114, outerRadius: 0.119, height: 0.03))
+        band.geometry?.materials = [RobotMaterials.glow(RobotMaterials.ledCyan, intensity: 1)]
+        band.position = SCNVector3(0, 0.04, 0)
+        let handle = SCNNode(geometry: SCNTorus(ringRadius: 0.055, pipeRadius: 0.018))
         handle.geometry?.materials = [ceramic]
         handle.eulerAngles.x = .pi / 2
-        handle.position = SCNVector3(0.1, 0, 0)
+        handle.position = SCNVector3(-0.13, 0, 0)
         for part in [cup, bottom, coffee, band, handle] { mug.addChildNode(part) }
-        mug.position = SCNVector3(-0.05, -0.5, 0.14)
+        mug.position = SCNVector3(0, -0.5, 0.13)
         mug.opacity = 0
         arm.addChildNode(mug)
     }

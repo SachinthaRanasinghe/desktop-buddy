@@ -42,7 +42,7 @@ final class BuddyWindowController {
         sceneView.scene = rig.scene
         sceneView.pointOfView = rig.cameraNode
         sceneView.backgroundColor = .clear
-        sceneView.antialiasingMode = .multisampling4X
+        sceneView.antialiasingMode = .multisampling2X
         sceneView.preferredFramesPerSecond = 30
         sceneView.rendersContinuously = false
         sceneView.isPlaying = true
@@ -114,6 +114,17 @@ final class BuddyWindowController {
         bubbleHost.rootView = SpeechBubbleView(model: bubble, scale: newScale)
         layout()
         rememberPosition()
+    }
+
+    /// Lower frame rates for calm states keep CPU and battery use down.
+    func setFrameRate(for state: BuddyState) {
+        let fps: Int
+        switch state {
+        case .sleeping: fps = 15
+        case .celebrating, .encouraging, .curious: fps = 30
+        default: fps = 24
+        }
+        if sceneView.preferredFramesPerSecond != fps { sceneView.preferredFramesPerSecond = fps }
     }
 
     func setClickThrough(_ enabled: Bool) {

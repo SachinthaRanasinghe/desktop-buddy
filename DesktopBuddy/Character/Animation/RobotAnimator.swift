@@ -292,10 +292,10 @@ final class RobotAnimator {
                                                           ease(.rotateTo(x: 0.15, y: 0, z: 0, duration: 0.25))]))
             leg.runAction(.sequence([.wait(duration: phase), kick]), forKey: Self.stateKey)
         }
-        SceneEffects.confettiBurst(in: rig.effects, at: SCNVector3(0, 2.5, 0.3))
-        repeatEvery(1.3, initialDelay: 1.3) { [weak self] in
+        SceneEffects.confettiBurst(in: rig.effects, at: SCNVector3(0, 2.9, -0.2))
+        repeatEvery(1.8, initialDelay: 1.8) { [weak self] in
             guard let self else { return }
-            SceneEffects.confettiBurst(in: self.rig.effects, at: SCNVector3(CGFloat.random(in: -0.5...0.5), 2.5, 0.3))
+            SceneEffects.confettiBurst(in: self.rig.effects, at: SCNVector3(CGFloat.random(in: -0.4...0.4), 2.9, -0.2))
         }
     }
 
@@ -314,6 +314,8 @@ final class RobotAnimator {
         rig.rightLeg.runAction(ease(.rotateTo(x: -1.35, y: 0, z: 0.12, duration: d)), forKey: Self.stateKey)
         rig.rightArm.runAction(ease(.rotateTo(x: -1.05, y: 0, z: 0.35, duration: d)), forKey: Self.stateKey)
         rig.leftArm.runAction(ease(.rotateTo(x: 0, y: 0, z: -0.35, duration: d)), forKey: Self.stateKey)
+        // Counter-rotate so the mug stays upright in the raised hand.
+        rig.mug.eulerAngles = SCNVector3(1.05, 0, -0.35)
         if !animated { rig.mug.opacity = 1 }
     }
 
@@ -322,6 +324,9 @@ final class RobotAnimator {
         let raise = ease(.rotateTo(x: -1.75, y: 0, z: 0.75, duration: 0.6))
         let lower = ease(.rotateTo(x: -1.05, y: 0, z: 0.35, duration: 0.6))
         rig.rightArm.runAction(.sequence([raise, .wait(duration: 0.9), lower]), forKey: Self.stateKey)
+        // Tip the mug a little while sipping.
+        rig.mug.runAction(.sequence([ease(.rotateTo(x: 1.45, y: 0, z: -0.55, duration: 0.6)), .wait(duration: 0.9),
+                                     ease(.rotateTo(x: 1.05, y: 0, z: -0.35, duration: 0.6))]), forKey: "sip")
         rig.headPivot.runAction(.sequence([.wait(duration: 0.4), ease(.rotateTo(x: -0.12, y: 0, z: 0, duration: 0.4)),
                                            .wait(duration: 0.7), ease(.rotateTo(x: 0, y: 0, z: 0, duration: 0.5))]),
                                 forKey: Self.stateKey)
