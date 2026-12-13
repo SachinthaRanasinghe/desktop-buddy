@@ -1,0 +1,59 @@
+name: DesktopBuddy
+options:
+  bundleIdPrefix: dev.desktopbuddy
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ARCHS: arm64
+    DEAD_CODE_STRIPPING: YES
+targets:
+  DesktopBuddy:
+    type: application
+    platform: macOS
+    sources:
+      - path: DesktopBuddy
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.desktopbuddy.DesktopBuddy
+        PRODUCT_NAME: Desktop Buddy
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Desktop Buddy
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_NSHumanReadableCopyright: "MIT License"
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+  DesktopBuddyTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/DesktopBuddyTests
+    dependencies:
+      - target: DesktopBuddy
+    settings:
+      base:
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Desktop Buddy.app/Contents/MacOS/Desktop Buddy"
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.desktopbuddy.DesktopBuddyTests
+        CODE_SIGN_IDENTITY: "-"
+schemes:
+  DesktopBuddy:
+    build:
+      targets:
+        DesktopBuddy: all
+        DesktopBuddyTests: [test]
+    test:
+      targets:
+        - DesktopBuddyTests
