@@ -2,35 +2,79 @@
 
 ## Current phase
 
-Phase 1: Desktop companion (first milestone reached).
+Phase 5: Distribution (prepared). All five roadmap phases have a working first version.
 
 ## Build status
 
-- Debug build: passing (Xcode 27.2, Swift 6, strict concurrency, 0 warnings)
+- Debug and Release builds: passing, 0 compiler warnings (Xcode 27.2, Swift 6 language mode)
+- Unit tests: 52 passing in 10 suites (Swift Testing)
 - Tested on: Apple Silicon, macOS 27
+- Measured: about 5% CPU and about 73 MB memory when idle; about 3% while napping
 
 ## Completed
 
 ### Phase 0: Foundation
-- XcodeGen project (`project.yml`), Swift 6, main-actor default isolation
-- Modular folders: App, Character, Desktop, Activity, Productivity, Notifications, Settings, Persistence
-- Agent app (no Dock icon)
+- Public GitHub repo, XcodeGen project, modular folders, MIT license
+- Agent app (no Dock icon), minimal main menu so copy/paste work
 
 ### Phase 1: Desktop companion
-- 3D robot built in SceneKit with physically based materials (no asset files)
+- 3D robot built in code (SceneKit, physically based materials, HDR glow)
 - Transparent, borderless, always-on-top panel that never takes focus
-- Verified on the real desktop: transparent background, floats above windows
-- Drag code and click-through outside the robot's shape (see "Pending verification")
-- Blinking, breathing, head sway, look-around
+- Clicks pass through everywhere except the robot's shape and the speech bubble
+- Dragging with position memory, safe fallback if a display disappears
+- Eyes follow a nearby cursor
 
-## Pending work
-- Phase 2: state machine wiring, activity awareness, messages
-- Phase 3: focus timer, tasks, statistics UI
-- Phase 4: settings, launch at login, sounds, performance
-- Phase 5: release config, app icon, docs
+### Phase 2: Character intelligence
+- State machine: idle, sleeping, focused, celebrating, on break, curious, encouraging
+- Idle and away detection from the system idle timer (no permissions)
+- Reaction to app switches (throttled)
+- Message engine: no back-to-back repeats, cooldowns, chattiness levels, quiet hours
 
-## Known bugs
-- None recorded yet.
+### Phase 3: Productivity
+- Focus timer (25/5 default, adjustable, pause/resume/stop, auto-start breaks)
+- Partial sessions over a minute are kept
+- Daily task list (open tasks carry over, today's completed tasks stay visible)
+- Celebrations, break reminders, statistics with streaks and a weekly chart
+- Menu bar dashboard, remaining time shown next to the menu bar icon
+
+### Phase 4: Polish
+- Settings window: companion, behavior, focus, privacy
+- Light and dark appearance (system materials)
+- Open at login (`SMAppService`)
+- System sounds, volume, muted in quiet hours
+- Frame rate follows the state; 2× antialiasing
+
+### Phase 5: Distribution
+- App icon rendered from the robot model (`scripts/make-icon.sh`)
+- Release script producing a zip (`scripts/build-release.sh`)
+- Architecture and distribution docs
+
+## How things were verified
+
+- Logic: unit tests.
+- Each animation state: launched with `BUDDY_DEMO_STATE` and checked in screenshots of the real desktop.
+- Transparency and always-on-top: screenshots over other windows.
+- Dashboard and settings layout: rendered to images with `BUDDY_SNAPSHOT_UI`.
+- Dragging and position memory: a drag on the live app changed the saved position, and the next launch restored it.
+- CPU and memory: `top` samples.
+
+## Not yet verified by hand
+
+These are implemented but have not been clicked through yet:
+- Poke reaction, right-click menu, and every menu bar popover button
+- Changing settings live (size, click-through, quiet hours)
+- Open at login (needs the app in `/Applications`)
+- Sounds (not listened to)
+
+## Known issues
+
+- The coffee mug's counter-rotation is approximate, so it tilts slightly during sips.
+- The robot can be dragged up to a quarter of its width past a screen edge. This is intentional.
+- Not notarized yet, so other Macs will show a Gatekeeper warning.
 
 ## Next tasks
-- Wire the coordinator, menu bar dashboard and settings window.
+
+1. Click through the items in "Not yet verified by hand" and fix anything found.
+2. Optional system notification when a focus session ends while the buddy is hidden.
+3. Long breaks after every 4 focus sessions.
+4. Developer ID signing and notarization.
