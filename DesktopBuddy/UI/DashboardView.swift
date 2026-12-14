@@ -50,7 +50,7 @@ struct DashboardView: View {
                     .foregroundStyle(.white)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text("Desktop Buddy")
+                Text("Bimo")
                     .font(.system(.headline, design: .rounded))
                 Text(coordinator.buddyVisible ? coordinator.state.moodText : "Hidden")
                     .font(.system(.caption, design: .rounded))
@@ -66,7 +66,7 @@ struct DashboardView: View {
                     .background(.quaternary, in: Circle())
             }
             .buttonStyle(.plain)
-            .help(coordinator.buddyVisible ? "Hide buddy" : "Show buddy")
+            .help(coordinator.buddyVisible ? "Hide Bimo" : "Show Bimo")
         }
     }
 
@@ -75,7 +75,7 @@ struct DashboardView: View {
             Toggle("Click-through", isOn: Bindable(coordinator.settings).clickThrough)
                 .toggleStyle(.switch)
                 .controlSize(.mini)
-                .help("Clicks pass straight through the robot to the apps underneath")
+                .help("Clicks pass straight through Bimo to whatever is underneath")
             Spacer()
             Button("Settings…", action: openSettings)
                 .buttonStyle(.plain)

@@ -9,11 +9,11 @@ There are no third-party dependencies.
 | Folder | What lives there |
 | --- | --- |
 | `App/` | Entry point, `AppDelegate`, `BuddyCoordinator` (the brain), menu bar item, main menu |
-| `Character/Rendering/` | `RobotRig` builds the 3D robot from SceneKit shapes; `RobotMaterials` |
+| `Character/Rendering/` | `RobotRig` builds Bimo from SceneKit shapes (origin = the grip point); colors; `RobotMaterials` |
 | `Character/Expressions/` | Eye shapes and facial expressions |
 | `Character/Animation/` | `RobotAnimator` (per-state motion, blinks, gaze), `SceneEffects` (Z's, hearts, confetti) |
 | `Character/States/` | `BuddyState` and the pure `BuddyStateMachine` |
-| `Desktop/` | Floating panel, window controller, speech bubble, placement maths, right-click menu |
+| `Desktop/` | Floating panel, window controller, speech bubble, `HangPlacement` (Apple-logo geometry), right-click menu |
 | `Activity/` | Idle-time reading, app-switch notifications, the pure `ActivityTracker` |
 | `Productivity/` | Focus timer, tasks, statistics, and their SwiftUI views |
 | `Notifications/` | `MessageEngine` (what the buddy says and when), message catalog, quiet hours |
@@ -40,9 +40,13 @@ There are no third-party dependencies.
 
 ## Desktop window
 
-- `BuddyPanel` is a borderless, non-activating `NSPanel` at `.floating` level. It never becomes key, so it never steals focus.
+- `BuddyPanel` is a borderless, non-activating `NSPanel` one level above the menu bar, allowed to overlap it. It never becomes key, so it never steals focus.
+- `HangPlacement` puts the window in the top-left corner of the main screen so Bimo's hands land on the Apple logo (measured at 27 pt from the left, gripping 70% down the menu bar). It also handles a hidden menu bar.
+- The camera is orthographic and framed so the scene origin (the grip) maps exactly to that point, at 40 pt per scene unit times the size setting.
+- After a drag, the window animates back to the logo.
 - The window polls the cursor about 12 times a second. When the cursor is over the robot's actual geometry (SceneKit hit test) or the speech bubble, the window accepts clicks. Everywhere else, `ignoresMouseEvents` is on, so clicks reach the apps underneath.
 - Dragging is handled manually, so a click (poke) and a drag can be told apart.
+- The speech bubble sits to Bimo's right, with its tail pointing at him.
 
 ## Privacy by design
 
@@ -53,7 +57,7 @@ There are no third-party dependencies.
 ## Testing
 
 The core logic is pure and takes an injected clock, so it is unit-tested with Swift Testing:
-focus timer, state machine, activity tracker, message engine, quiet hours, statistics, task list, data store, window placement and expressions.
+focus timer, state machine, activity tracker, message engine, quiet hours, statistics, task list, data store, Apple-logo placement and expressions.
 
 Debug builds also have two development aids:
 - `BUDDY_DEMO_STATE=<state>` pins the robot in one animation state.

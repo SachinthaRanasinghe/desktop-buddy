@@ -43,8 +43,8 @@ struct SettingsView: View {
 
     private var companion: some View {
         Form {
-            Section("Buddy") {
-                Toggle("Show buddy on the desktop", isOn: Binding(
+            Section("Bimo") {
+                Toggle("Show Bimo on the menu bar", isOn: Binding(
                     get: { coordinator.buddyVisible },
                     set: { coordinator.setBuddyVisible($0) }))
                 LabeledContent("Size") {
@@ -54,11 +54,8 @@ struct SettingsView: View {
                         Image(systemName: "person.fill").font(.title3)
                     }
                 }
-                Picker("Start position", selection: $settings.startPosition) {
-                    ForEach(StartPosition.allCases) { Text($0.title).tag($0) }
-                }
-                .onChange(of: settings.startPosition) { _, preset in
-                    if preset != .remembered { coordinator.moveBuddy(to: preset) }
+                Picker("Color", selection: $settings.bimoColor) {
+                    ForEach(BimoColor.allCases) { Text($0.title).tag($0) }
                 }
                 Toggle("Show on every desktop space", isOn: $settings.showOnAllSpaces)
                 Toggle("Click-through (clicks pass to apps underneath)", isOn: $settings.clickThrough)
@@ -99,7 +96,7 @@ struct SettingsView: View {
     private var behaviour: some View {
         Form {
             Section("Messages") {
-                Picker("How often the buddy talks", selection: $settings.chattiness) {
+                Picker("How often Bimo talks", selection: $settings.chattiness) {
                     ForEach(ChattinessLevel.allCases) { Text($0.title).tag($0) }
                 }
                 Toggle("React when I switch apps", isOn: $settings.reactToAppSwitches)
@@ -117,7 +114,7 @@ struct SettingsView: View {
             } header: {
                 Text("Quiet hours")
             } footer: {
-                Text("No sounds and no automatic messages. The buddy still reacts when you poke it or finish a task.")
+                Text("No sounds and no automatic messages. Bimo still reacts when you poke him or finish a task.")
             }
             Section {
                 minuteStepper("Notice I'm away after", value: $settings.inactiveMinutes, range: 1...30)
@@ -156,7 +153,7 @@ struct SettingsView: View {
 
     private var privacy: some View {
         Form {
-            Section("What Desktop Buddy knows") {
+            Section("What Bimo knows") {
                 ForEach(PrivacyPolicy.points, id: \.self) { point in
                     Label(point, systemImage: "checkmark.shield")
                 }

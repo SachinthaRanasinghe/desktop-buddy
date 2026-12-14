@@ -1,5 +1,16 @@
 # Development log
 
+## Latest change (2026-12-14): Bimo
+
+- The robot is now **Bimo**: a small round gumdrop bot with a glass face screen, stubby arms and legs.
+- He hangs from the Apple logo in the menu bar and plays with it (peek, tap with sparkles, spin, wiggle, wave).
+- Every mood was reworked for hanging. Break = one-handed hang with coffee.
+- Four colors in Settings (Lilac default, Pearl, Peach, Sky). "Start position" was removed.
+- Dragging pulls him off the logo; he springs back on release.
+- The speech bubble now appears to his right.
+- Verified: each mood screenshotted hanging from the real menu bar; 54 unit tests pass.
+- Not yet verified by hand: poke, drag-and-spring-back, right-click menu, color picker.
+
 ## Current phase
 
 Phase 5: Distribution (prepared). All five roadmap phases have a working first version.
@@ -7,7 +18,7 @@ Phase 5: Distribution (prepared). All five roadmap phases have a working first v
 ## Build status
 
 - Debug and Release builds: passing, 0 compiler warnings (Xcode 27.2, Swift 6 language mode)
-- Unit tests: 52 passing in 10 suites (Swift Testing)
+- Unit tests: 54 passing in 10 suites (Swift Testing)
 - Tested on: Apple Silicon, macOS 27
 - Measured: about 5% CPU and about 73 MB memory when idle; about 3% while napping
 
@@ -21,7 +32,6 @@ Phase 5: Distribution (prepared). All five roadmap phases have a working first v
 - 3D robot built in code (SceneKit, physically based materials, HDR glow)
 - Transparent, borderless, always-on-top panel that never takes focus
 - Clicks pass through everywhere except the robot's shape and the speech bubble
-- Dragging with position memory, safe fallback if a display disappears
 - Eyes follow a nearby cursor
 
 ### Phase 2: Character intelligence
@@ -55,7 +65,6 @@ Phase 5: Distribution (prepared). All five roadmap phases have a working first v
 - Each animation state: launched with `BUDDY_DEMO_STATE` and checked in screenshots of the real desktop.
 - Transparency and always-on-top: screenshots over other windows.
 - Dashboard and settings layout: rendered to images with `BUDDY_SNAPSHOT_UI`.
-- Dragging and position memory: a drag on the live app changed the saved position, and the next launch restored it.
 - CPU and memory: `top` samples.
 
 ## Not yet verified by hand
@@ -68,8 +77,8 @@ These are implemented but have not been clicked through yet:
 
 ## Known issues
 
-- The coffee mug's counter-rotation is approximate, so it tilts slightly during sips.
-- The robot can be dragged up to a quarter of its width past a screen edge. This is intentional.
+- The Apple logo position is a measured constant (27 pt). If a future macOS moves the logo, Bimo's hands will be slightly off.
+- The coffee mug is small at the default size.
 - Not notarized yet, so other Macs will show a Gatekeeper warning.
 
 ## Next tasks

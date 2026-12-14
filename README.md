@@ -1,32 +1,33 @@
 <p align="center"><img src="docs/icon.png" width="160" alt="Desktop Buddy icon"></p>
 
-# Desktop Buddy
+# Desktop Buddy: meet Bimo
 
-A small 3D robot that lives on your Mac desktop.
+Bimo is a tiny round 3D robot who hangs from the Apple logo in your Mac's menu bar.
 
-It floats above your windows and reacts to what you do.
-It cheers you on during focus sessions, celebrates finished tasks, and reminds you to take breaks.
+He swings, kicks his legs, peeks over the logo and taps it for sparkles.
+He cheers you on during focus sessions, celebrates finished tasks, and reminds you to take breaks.
 
-![Desktop Buddy expressions](docs/expressions.png)
+![Bimo in four colors](docs/bimo-colors.png)
 
 ## What it does
 
-**On your desktop**
-- A glossy white robot with glowing LED eyes, rendered in real 3D (SceneKit)
-- Transparent, frameless, and always above normal windows
-- Drag it anywhere. It remembers where you left it.
-- Clicks outside the robot's shape pass straight through to your apps
-- Optional click-through mode for the whole robot
-- Right-click for quick actions
+**Hanging from the menu bar**
+- A small glossy "gumdrop" robot with a glass face and glowing LED eyes, in real 3D (SceneKit)
+- Hangs by both hands from the Apple logo, top-left of your main screen
+- Plays with the logo: pull-ups to peek, taps for sparkles, spins, wiggles, one-handed waves
+- Pull him away and he springs back home
+- Clicks anywhere except on Bimo himself pass straight through (the Apple menu still works)
+- Optional click-through mode, and a right-click menu
+- Four colors: Lilac, Pearl, Peach, Sky
 
 **Moods and animations**
-- Idle: blinks, breathes, looks around, small quirks
-- Sleeping: naps with floating Z's when you step away
-- Focused: determined eyes, looks toward your work
-- Celebrating: jumps, spins, waves, confetti
-- Break: sits down with a cup of coffee
-- Curious: tilts its head when you switch apps
-- Encouraging: hearts and a friendly wave
+- Idle: swings gently, blinks, looks around, plays with the logo
+- Sleeping: hangs limp and naps with floating Z's when you step away
+- Focused: holds still, determined eyes, looks toward your work
+- Celebrating: big swings, spins, kicks, confetti from the logo
+- Break: hangs by one hand and sips a coffee with the other
+- Curious: tilts when you switch apps
+- Encouraging: one-handed wave and hearts
 
 **Productivity**
 - Focus timer (25/5 by default, customizable), with start, pause, resume and stop
@@ -35,7 +36,7 @@ It cheers you on during focus sessions, celebrates finished tasks, and reminds y
 - Break reminders after long stretches of work
 
 **Settings**
-- Size, start position, every-space mode, click-through
+- Size, color, every-space mode, click-through
 - Animations on/off (also respects Reduce Motion)
 - Sounds and volume
 - How chatty the buddy is, and quiet hours
@@ -69,7 +70,7 @@ xcodegen generate
 open DesktopBuddy.xcodeproj
 ```
 
-Press Run in Xcode. The robot appears at the bottom right of your screen, and a smiley icon appears in the menu bar.
+Press Run in Xcode. Bimo appears hanging from the Apple logo, and a smiley icon appears in the menu bar.
 
 ## Install a release build
 

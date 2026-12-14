@@ -60,7 +60,8 @@ enum MessageCatalog {
             "Feeling refreshed? Let's go!",
         ],
         .greeting: [
-            "Hi! I'm your Desktop Buddy.",
+            "Hi! I'm Bimo.",
+            "Bimo here! Hanging around.",
             "Hello! Let's have a good day.",
         ],
         .poke: [
@@ -79,7 +80,7 @@ enum MessageCatalog {
         .dragged: [
             "Wheee!",
             "Whoa, where are we going?",
-            "New spot? Nice!",
+            "Boing! Back on my logo.",
         ],
     ]
 }

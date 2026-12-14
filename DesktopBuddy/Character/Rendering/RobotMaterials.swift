@@ -17,6 +17,18 @@ enum RobotMaterials {
         return m
     }
 
+    /// Glossy coloured shell (a pastel candy finish).
+    static func tintedShell(_ color: NSColor) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = color
+        m.roughness.contents = 0.3
+        m.metalness.contents = 0.0
+        m.clearCoat.contents = 1.0
+        m.clearCoatRoughness.contents = 0.06
+        return m
+    }
+
     static func visorGlass() -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased

@@ -1,26 +1,24 @@
-// Renders the app icon from the real robot model.
+// Renders the app icon from the real Bimo model: Bimo hanging from the top of the tile.
 // Usage: scripts/make-icon.sh  (compiles this with the robot sources)
 import AppKit
 import SceneKit
 
 @MainActor func renderIcon(to path: String) {
-    let size = 1024.0
     let rig = RobotRig()
     rig.leftEye.geometry = rig.eyeGeometry(.happy)
     rig.rightEye.geometry = rig.eyeGeometry(.happy)
     rig.blush.opacity = 1
-    rig.root.eulerAngles.y = -0.12
-    rig.cameraNode.camera?.fieldOfView = 26
-    rig.cameraNode.position = SCNVector3(0, 1.75, 7.6)
-    rig.cameraNode.look(at: SCNVector3(0, 1.55, 0))
+    rig.headLook.eulerAngles.y = -0.15
 
+    // Grip 150 px below the top of an 824 px view, at 260 px per scene unit.
+    let view = CGSize(width: 824, height: 824)
+    rig.frameCamera(viewSize: view, gripPoint: CGPoint(x: 412, y: 824 - 150), pointsPerUnit: 260)
     let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
     renderer.scene = rig.scene
     renderer.pointOfView = rig.cameraNode
-    let robot = renderer.snapshot(atTime: 0, with: CGSize(width: 820, height: 820), antialiasingMode: .multisampling4X)
+    let bimo = renderer.snapshot(atTime: 0, with: view, antialiasingMode: .multisampling4X)
 
-    let icon = NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
-        // macOS icon grid: ~824pt tile centred in 1024 canvas.
+    let icon = NSImage(size: NSSize(width: 1024, height: 1024), flipped: false) { _ in
         let tile = NSRect(x: 100, y: 100, width: 824, height: 824)
         let shape = NSBezierPath(roundedRect: tile, xRadius: 185, yRadius: 185)
         NSGraphicsContext.current?.saveGraphicsState()
@@ -35,16 +33,16 @@ import SceneKit
 
         shape.addClip()
         NSGradient(colors: [
-            NSColor(calibratedRed: 0.09, green: 0.10, blue: 0.22, alpha: 1),
-            NSColor(calibratedRed: 0.20, green: 0.22, blue: 0.52, alpha: 1),
-            NSColor(calibratedRed: 0.45, green: 0.32, blue: 0.85, alpha: 1),
-        ])!.draw(in: tile, angle: 70)
-        // Soft cyan glow behind the robot.
-        NSGradient(starting: NSColor(calibratedRed: 0.35, green: 0.85, blue: 1, alpha: 0.45),
-                   ending: NSColor(calibratedRed: 0.35, green: 0.85, blue: 1, alpha: 0))!
-            .draw(fromCenter: NSPoint(x: 512, y: 560), radius: 0, toCenter: NSPoint(x: 512, y: 560), radius: 380,
-                  options: [])
-        robot.draw(in: NSRect(x: 102, y: 70, width: 820, height: 820))
+            NSColor(calibratedRed: 0.10, green: 0.10, blue: 0.22, alpha: 1),
+            NSColor(calibratedRed: 0.22, green: 0.20, blue: 0.48, alpha: 1),
+            NSColor(calibratedRed: 0.95, green: 0.55, blue: 0.75, alpha: 1),
+        ])!.draw(in: tile, angle: 80)
+        // The bar Bimo hangs from.
+        let bar = NSBezierPath(roundedRect: NSRect(x: 100, y: 924 - 150 - 22, width: 824, height: 44),
+                               xRadius: 22, yRadius: 22)
+        NSColor(calibratedWhite: 1, alpha: 0.85).setFill()
+        bar.fill()
+        bimo.draw(in: tile)
         return true
     }
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024, bitsPerSample: 8,

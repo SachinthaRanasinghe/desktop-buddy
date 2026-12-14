@@ -2,11 +2,9 @@ import AppKit
 import SceneKit
 import SwiftUI
 
-/// Owns the floating buddy window: rendering, dragging, hover and click-through.
+/// Owns Bimo's window: he hangs from the Apple logo at the top-left of the main screen.
+/// Handles rendering, dragging (he springs back home), hover and click-through.
 final class BuddyWindowController {
-    static let baseRobotSize = CGSize(width: 230, height: 250)
-    static let baseBubbleHeight: CGFloat = 96
-
     let panel: BuddyPanel
     let rig = RobotRig()
     let animator: RobotAnimator
@@ -20,19 +18,19 @@ final class BuddyWindowController {
 
     private let sceneView: BuddySceneView
     private let bubbleHost: NSHostingView<SpeechBubbleView>
+    private var layout: HangPlacement.Layout
     private var mouseTimer: Timer?
+    private var screenObserver: NSObjectProtocol?
     private var hovering = false
     private var dragging = false
     private var lastMouse = CGPoint(x: -1, y: -1)
-    private(set) var scale: CGFloat = 1
+    private(set) var scale: CGFloat
     private(set) var clickThrough = false
-
-    private static let originKey = "buddyWindowOrigin"
 
     init(scale: CGFloat) {
         self.scale = scale
-        let size = Self.windowSize(scale: scale)
-        panel = BuddyPanel(contentRect: NSRect(origin: .zero, size: size))
+        layout = Self.currentLayout(scale: scale)
+        panel = BuddyPanel(contentRect: layout.windowFrame)
         animator = RobotAnimator(rig: rig)
 
         sceneView = BuddySceneView(frame: .zero, options: [
@@ -42,11 +40,10 @@ final class BuddyWindowController {
         sceneView.scene = rig.scene
         sceneView.pointOfView = rig.cameraNode
         sceneView.backgroundColor = .clear
-        sceneView.antialiasingMode = .multisampling2X
-        sceneView.preferredFramesPerSecond = 30
+        sceneView.antialiasingMode = .multisampling4X
+        sceneView.preferredFramesPerSecond = 24
         sceneView.rendersContinuously = false
         sceneView.isPlaying = true
-        sceneView.allowsCameraControl = false
         sceneView.wantsLayer = true
         sceneView.layer?.isOpaque = false
 
@@ -54,13 +51,13 @@ final class BuddyWindowController {
         bubbleHost.wantsLayer = true
         bubbleHost.layer?.backgroundColor = .clear
 
-        let container = NSView(frame: NSRect(origin: .zero, size: size))
+        let container = NSView(frame: NSRect(origin: .zero, size: layout.windowFrame.size))
         container.wantsLayer = true
         container.layer?.backgroundColor = .clear
         container.addSubview(sceneView)
         container.addSubview(bubbleHost)
         panel.contentView = container
-        layout()
+        applyLayout()
 
         sceneView.onPoke = { [weak self] in self?.onPoke?() }
         sceneView.onDragBegan = { [weak self] in
@@ -71,21 +68,22 @@ final class BuddyWindowController {
         sceneView.onDragEnded = { [weak self] in
             guard let self else { return }
             self.dragging = false
+            self.springHome()
             self.animator.endDrag()
-            self.rememberPosition()
-            self.updateWorkDirection()
             self.onDragEnded?()
         }
-    }
 
-    static func windowSize(scale: CGFloat) -> CGSize {
-        CGSize(width: baseRobotSize.width * scale, height: (baseRobotSize.height + baseBubbleHeight) * scale)
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.relayout() }
+        }
     }
 
     // MARK: Showing
 
-    func show(at preset: StartPosition) {
-        place(preset: preset)
+    func show() {
+        relayout()
         panel.orderFrontRegardless()
         animator.resume()
         sceneView.isPlaying = true
@@ -105,18 +103,13 @@ final class BuddyWindowController {
 
     func setScale(_ newScale: CGFloat) {
         guard abs(newScale - scale) > 0.001 else { return }
-        // Keep the robot's feet anchored where they are.
-        let oldFrame = panel.frame
         scale = newScale
-        let size = Self.windowSize(scale: newScale)
-        let origin = CGPoint(x: oldFrame.midX - size.width / 2, y: oldFrame.minY)
-        panel.setFrame(NSRect(origin: origin, size: size), display: true)
         bubbleHost.rootView = SpeechBubbleView(model: bubble, scale: newScale)
-        layout()
-        rememberPosition()
+        relayout()
     }
 
-    /// Lower frame rates for calm states keep CPU and battery use down.
+    func setPalette(_ color: BimoColor) { rig.apply(BimoPalette.palette(for: color)) }
+
     func setFrameRate(for state: BuddyState) {
         let fps: Int
         switch state {
@@ -134,47 +127,52 @@ final class BuddyWindowController {
 
     func setAllSpaces(_ allSpaces: Bool) { panel.setAllSpaces(allSpaces) }
 
-    func place(preset: StartPosition) {
-        let remembered = UserDefaults.standard.string(forKey: Self.originKey).map { NSPointFromString($0) }
-        let frames = NSScreen.screens.map(\.visibleFrame)
-        let origin = BuddyPlacement.origin(preset: preset, size: panel.frame.size,
-                                           remembered: remembered, visibleFrames: frames)
-        panel.setFrameOrigin(origin)
-        updateWorkDirection()
+    // MARK: Layout
+
+    /// The screen with the menu bar (the first screen in the list).
+    private static func homeScreen() -> NSScreen? { NSScreen.screens.first ?? NSScreen.main }
+
+    private static func currentLayout(scale: CGFloat) -> HangPlacement.Layout {
+        let screen = homeScreen()
+        return HangPlacement.layout(screenFrame: screen?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900),
+                                    visibleFrame: screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 875),
+                                    scale: scale)
     }
 
-    func moveTo(preset: StartPosition) {
-        UserDefaults.standard.removeObject(forKey: Self.originKey)
-        place(preset: preset)
-        rememberPosition()
+    private func relayout() {
+        guard !dragging else { return }
+        layout = Self.currentLayout(scale: scale)
+        panel.setFrame(layout.windowFrame, display: true)
+        applyLayout()
     }
 
-    // MARK: Internals
-
-    private func layout() {
-        let size = panel.frame.size
-        let robotHeight = Self.baseRobotSize.height * scale
-        sceneView.frame = NSRect(x: 0, y: 0, width: size.width, height: robotHeight)
-        // The bubble may overlap the top of the robot view slightly so it sits close to the head.
-        let overlap = 22 * scale
-        bubbleHost.frame = NSRect(x: 0, y: robotHeight - overlap, width: size.width,
-                                  height: size.height - robotHeight + overlap)
+    private func applyLayout() {
+        sceneView.frame = layout.robotArea
+        bubbleHost.frame = layout.bubbleArea
+        rig.frameCamera(viewSize: layout.robotArea.size, gripPoint: layout.gripInWindow,
+                        pointsPerUnit: layout.pointsPerUnit)
+        if let screen = Self.homeScreen() {
+            let bimo = CGPoint(x: layout.windowFrame.minX + layout.gripInWindow.x,
+                               y: layout.windowFrame.minY + layout.gripInWindow.y - layout.pointsPerUnit)
+            animator.workDirection = HangPlacement.directionToScreenCenter(from: bimo, screen: screen.visibleFrame)
+        }
     }
 
-    private func rememberPosition() {
-        UserDefaults.standard.set(NSStringFromPoint(panel.frame.origin), forKey: Self.originKey)
+    /// After a drag, Bimo zips back up to the logo.
+    private func springHome() {
+        let home = layout.windowFrame
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.35
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 1.3, 0.4, 1)
+            panel.animator().setFrame(home, display: true)
+        }
     }
 
-    private func updateWorkDirection() {
-        guard let screen = panel.screen ?? NSScreen.main else { return }
-        let center = CGPoint(x: panel.frame.midX, y: panel.frame.minY + Self.baseRobotSize.height * scale * 0.55)
-        animator.workDirection = BuddyPlacement.directionToScreenCenter(robotCenter: center,
-                                                                        screen: screen.visibleFrame)
-    }
+    // MARK: Mouse
 
-    /// Polls the cursor ~12 times a second while visible. This decides whether the window should
-    /// take the click (cursor on the robot or the bubble) or let it pass through to the app below,
-    /// and lets the robot's eyes follow a nearby cursor. No event taps, no permissions.
+    /// Polls the cursor ~12 times a second while visible. The window only takes clicks when the
+    /// cursor is on Bimo himself or on the speech bubble; everywhere else (including the rest of
+    /// the menu bar) clicks pass straight through. No event taps, no permissions.
     private func startMouseTracking() {
         mouseTimer?.invalidate()
         let timer = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in
@@ -198,7 +196,6 @@ final class BuddyWindowController {
                 let hits = sceneView.hitTest(local, options: [
                     .rootNode: rig.root,
                     .searchMode: SCNHitTestSearchMode.any.rawValue,
-                    .boundingBoxOnly: false,
                 ])
                 overInteractive = !hits.isEmpty
             }
@@ -217,13 +214,13 @@ final class BuddyWindowController {
             if hovering { animator.hoverBegan() }
         }
 
-        // Eyes follow the cursor when it is near.
-        let robotCenter = CGPoint(x: frame.midX, y: frame.minY + Self.baseRobotSize.height * scale * 0.62)
-        let dx = mouse.x - robotCenter.x, dy = mouse.y - robotCenter.y
-        let distance = hypot(dx, dy)
-        let reach: CGFloat = 420 * scale
-        if distance < reach {
-            let range = 220 * scale
+        // Eyes follow a nearby cursor.
+        let ppu = layout.pointsPerUnit
+        let center = CGPoint(x: frame.minX + layout.gripInWindow.x,
+                             y: frame.minY + layout.gripInWindow.y + RobotRig.bodyCenterY * ppu)
+        let dx = mouse.x - center.x, dy = mouse.y - center.y
+        if hypot(dx, dy) < 320 * scale {
+            let range = 160 * scale
             animator.follow(CGPoint(x: dx / range, y: dy / range))
         }
     }

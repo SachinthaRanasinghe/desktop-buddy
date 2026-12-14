@@ -1,20 +1,6 @@
 import Foundation
 import Observation
 
-enum StartPosition: String, CaseIterable, Codable, Identifiable, Sendable {
-    case remembered, bottomRight, bottomLeft, topRight, topLeft
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .remembered: "Where I left it"
-        case .bottomRight: "Bottom right"
-        case .bottomLeft: "Bottom left"
-        case .topRight: "Top right"
-        case .topLeft: "Top left"
-        }
-    }
-}
-
 /// User preferences, persisted in UserDefaults.
 @Observable
 final class SettingsStore {
@@ -23,7 +9,7 @@ final class SettingsStore {
     // Companion
     var animationsEnabled: Bool { didSet { set(animationsEnabled, "animationsEnabled") } }
     var characterScale: Double { didSet { set(characterScale, "characterScale") } }
-    var startPosition: StartPosition { didSet { set(startPosition.rawValue, "startPosition") } }
+    var bimoColor: BimoColor { didSet { set(bimoColor.rawValue, "bimoColor") } }
     var showOnAllSpaces: Bool { didSet { set(showOnAllSpaces, "showOnAllSpaces") } }
     var buddyVisible: Bool { didSet { set(buddyVisible, "buddyVisible") } }
     var clickThrough: Bool { didSet { set(clickThrough, "clickThrough") } }
@@ -51,7 +37,7 @@ final class SettingsStore {
         self.defaults = defaults
         animationsEnabled = defaults.object(forKey: "animationsEnabled") as? Bool ?? true
         characterScale = defaults.object(forKey: "characterScale") as? Double ?? 1.0
-        startPosition = StartPosition(rawValue: defaults.string(forKey: "startPosition") ?? "") ?? .remembered
+        bimoColor = BimoColor(rawValue: defaults.string(forKey: "bimoColor") ?? "") ?? .lilac
         showOnAllSpaces = defaults.object(forKey: "showOnAllSpaces") as? Bool ?? true
         buddyVisible = defaults.object(forKey: "buddyVisible") as? Bool ?? true
         clickThrough = defaults.object(forKey: "clickThrough") as? Bool ?? false
@@ -77,7 +63,7 @@ final class SettingsStore {
     }
 
     func resetToDefaults() {
-        for key in ["animationsEnabled", "characterScale", "startPosition", "showOnAllSpaces",
+        for key in ["animationsEnabled", "characterScale", "bimoColor", "showOnAllSpaces",
                     "clickThrough", "reactToAppSwitches", "soundEnabled", "soundVolume", "chattiness",
                     "quietHours", "inactiveMinutes", "sleepMinutes", "longWorkMinutes", "focusMinutes",
                     "breakMinutes", "autoStartBreaks"] {
@@ -86,7 +72,7 @@ final class SettingsStore {
         let fresh = SettingsStore(defaults: defaults)
         animationsEnabled = fresh.animationsEnabled
         characterScale = fresh.characterScale
-        startPosition = fresh.startPosition
+        bimoColor = fresh.bimoColor
         showOnAllSpaces = fresh.showOnAllSpaces
         clickThrough = fresh.clickThrough
         reactToAppSwitches = fresh.reactToAppSwitches

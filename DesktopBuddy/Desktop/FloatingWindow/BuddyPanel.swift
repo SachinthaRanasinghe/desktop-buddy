@@ -9,7 +9,8 @@ final class BuddyPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
-        level = .floating
+        // Just above the menu bar, so Bimo can hang from the Apple logo.
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 1)
         isMovable = false               // we move it ourselves so clicks and drags can be told apart
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
@@ -23,6 +24,9 @@ final class BuddyPanel: NSPanel {
             ? [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
             : [.moveToActiveSpace, .stationary, .fullScreenAuxiliary, .ignoresCycle]
     }
+
+    /// Allow the window to overlap the menu bar.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     // Never steal focus from the user's app.
     override var canBecomeKey: Bool { false }

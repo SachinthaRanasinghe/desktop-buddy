@@ -58,15 +58,15 @@ struct SpeechBubbleView: View {
     var scale: CGFloat = 1
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
+        HStack(spacing: 0) {
             if let text = model.current {
                 bubble(text)
-                    .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
+                    .transition(.scale(scale: 0.5, anchor: .leading).combined(with: .opacity))
                     .id(text)
             }
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .coordinateSpace(.named("bubbleSpace"))
         .animation(.spring(response: 0.35, dampingFraction: 0.7), value: model.current)
     }
@@ -87,8 +87,8 @@ struct SpeechBubbleView: View {
                                 lineWidth: 1))
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
             }
-            .padding(.bottom, 9 * scale)
-            .padding(.horizontal, 6)
+            .padding(.leading, 9 * scale)
+            .padding(.vertical, 4)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("bubbleSpace")) } action: { frame in
                 model.bubbleFrame = frame
@@ -97,7 +97,7 @@ struct SpeechBubbleView: View {
     }
 }
 
-/// Rounded rectangle with a small centred tail pointing down at the robot, as one outline.
+/// Rounded rectangle with a small tail on the left, pointing at Bimo, as one outline.
 nonisolated struct BubbleShape: Shape {
     var tail: CGFloat
 
@@ -105,11 +105,11 @@ nonisolated struct BubbleShape: Shape {
         let radius = min(16, rect.height / 2)
         let body = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
         let t = CGMutablePath()
-        t.move(to: CGPoint(x: rect.midX - tail, y: rect.maxY - 2))
-        t.addQuadCurve(to: CGPoint(x: rect.midX, y: rect.maxY + tail),
-                       control: CGPoint(x: rect.midX - tail * 0.2, y: rect.maxY + tail * 0.3))
-        t.addQuadCurve(to: CGPoint(x: rect.midX + tail, y: rect.maxY - 2),
-                       control: CGPoint(x: rect.midX + tail * 0.2, y: rect.maxY + tail * 0.3))
+        t.move(to: CGPoint(x: rect.minX + 2, y: rect.midY - tail))
+        t.addQuadCurve(to: CGPoint(x: rect.minX - tail, y: rect.midY),
+                       control: CGPoint(x: rect.minX - tail * 0.3, y: rect.midY - tail * 0.2))
+        t.addQuadCurve(to: CGPoint(x: rect.minX + 2, y: rect.midY + tail),
+                       control: CGPoint(x: rect.minX - tail * 0.3, y: rect.midY + tail * 0.2))
         t.closeSubpath()
         return Path(body.union(t))
     }

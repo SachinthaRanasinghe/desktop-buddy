@@ -45,7 +45,7 @@ final class BuddyCoordinator {
         applySettings()
         observeSettings()
         if settings.buddyVisible {
-            buddy.show(at: settings.startPosition)
+            buddy.show()
         }
         appSwitches.start()
         let beat = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
@@ -68,7 +68,7 @@ final class BuddyCoordinator {
         settings.buddyVisible = visible
         buddyVisible = visible
         if visible {
-            buddy.show(at: .remembered)
+            buddy.show()
             refreshState()
         } else {
             buddy.hide()
@@ -91,11 +91,6 @@ final class BuddyCoordinator {
     func celebrate() {
         react(.celebrating, for: 4)
         sounds.play(.focusDone)
-    }
-
-    func moveBuddy(to preset: StartPosition) {
-        settings.startPosition = preset
-        buddy.moveTo(preset: preset)
     }
 
     private func poked() {
@@ -227,7 +222,7 @@ final class BuddyCoordinator {
 
     private func observeSettings() {
         withObservationTracking {
-            _ = settings.animationsEnabled; _ = settings.characterScale; _ = settings.showOnAllSpaces
+            _ = settings.animationsEnabled; _ = settings.characterScale; _ = settings.bimoColor; _ = settings.showOnAllSpaces
             _ = settings.clickThrough; _ = settings.soundEnabled; _ = settings.soundVolume
             _ = settings.chattiness; _ = settings.quietHours; _ = settings.inactiveMinutes
             _ = settings.sleepMinutes; _ = settings.longWorkMinutes; _ = settings.focusMinutes
@@ -244,6 +239,7 @@ final class BuddyCoordinator {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         buddy.animator.animationsEnabled = settings.animationsEnabled && !reduceMotion
         buddy.setScale(settings.characterScale)
+        buddy.setPalette(settings.bimoColor)
         buddy.setAllSpaces(settings.showOnAllSpaces)
         buddy.setClickThrough(settings.clickThrough)
         sounds.enabled = settings.soundEnabled

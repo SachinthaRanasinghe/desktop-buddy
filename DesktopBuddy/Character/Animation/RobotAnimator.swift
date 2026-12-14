@@ -1,11 +1,14 @@
 import AppKit
 import SceneKit
 
-/// Drives the robot's body, face and effects for each `BuddyState`.
+/// Drives Bimo's body, face and effects for each `BuddyState`.
 ///
-/// Motion loops are SceneKit actions (rendered off the main thread, cheap). Randomised
-/// "life" (blinks, glances, little quirks) is scheduled with main-run-loop timers at
-/// irregular intervals so the robot never looks like it is on a fixed loop.
+/// Bimo hangs from the menu bar by both hands, so every mood is acted out while hanging:
+/// swinging, kicking, pull-ups to peek at the Apple logo, tapping it for sparkles, spinning,
+/// and sipping coffee one-handed on a break.
+///
+/// Motion loops are SceneKit actions. Randomised "life" (blinks, glances, play) is scheduled
+/// with main-run-loop timers at irregular intervals so Bimo never looks like a fixed loop.
 final class RobotAnimator {
     let rig: RobotRig
     private(set) var state: BuddyState = .idle
@@ -15,8 +18,8 @@ final class RobotAnimator {
     var animationsEnabled = true {
         didSet { if oldValue != animationsEnabled { enter(state, force: true) } }
     }
-    /// Normalised direction (-1...1) from the robot towards the middle of the screen.
-    var workDirection = CGPoint(x: -0.4, y: 0.1)
+    /// Normalised direction (-1...1) from Bimo toward the middle of the screen.
+    var workDirection = CGPoint(x: 0.6, y: -0.5)
 
     private var baseExpression: Expression = .neutral
     private var expressionRestore: Timer?
@@ -25,8 +28,14 @@ final class RobotAnimator {
     private var gazeFollowUntil = Date.distantPast
     private var isDragging = false
     private var isPaused = false
+    private var isPlaying = false   // a one-off play routine is running
 
     private static let stateKey = "state"
+    private static let playKey = "play"
+    private var grip: CGFloat { RobotRig.gripArmAngle }
+    /// Where sparkles appear: on the Apple logo, just above the hands.
+    private var logoPoint: SCNVector3 { SCNVector3(0, 0.2, 0.3) }
+
     private var animatedNodes: [SCNNode] {
         [rig.root, rig.torso, rig.headPivot, rig.leftArm, rig.rightArm, rig.leftLeg, rig.rightLeg, rig.mug,
          rig.antennaTip]
@@ -40,9 +49,7 @@ final class RobotAnimator {
 
     // MARK: Public API
 
-    func apply(_ newState: BuddyState) {
-        enter(newState, force: false)
-    }
+    func apply(_ newState: BuddyState) { enter(newState, force: false) }
 
     /// Shows an expression briefly, then returns to the state's own expression.
     func flash(_ expression: Expression, for duration: TimeInterval) {
@@ -54,7 +61,7 @@ final class RobotAnimator {
         }
     }
 
-    /// Point the eyes and head toward a normalised position (-1...1, y up).
+    /// Point the eyes and body toward a normalised position (-1...1, y up).
     func follow(_ point: CGPoint) {
         guard state != .sleeping else { return }
         gazeFollowUntil = Date().addingTimeInterval(1.2)
@@ -65,10 +72,13 @@ final class RobotAnimator {
         guard !isDragging else { return }
         flash(.wink, for: 1.3)
         guard animationsEnabled else { return }
-        let squash = SCNAction.sequence([.scale(to: 0.9, duration: 0.08), .scale(to: 1.06, duration: 0.12),
-                                         .scale(to: 1.0, duration: 0.15)])
-        rig.torso.runAction(squash, forKey: "poke")
-        hop(height: 0.18)
+        // A poke sets Bimo swinging.
+        rig.root.runAction(.sequence([ease(.rotateTo(x: 0, y: 0, z: 0.32, duration: 0.18), mode: .easeOut),
+                                      ease(.rotateTo(x: 0, y: 0, z: -0.22, duration: 0.4)),
+                                      ease(.rotateTo(x: 0, y: 0, z: 0.12, duration: 0.35)),
+                                      ease(.rotateTo(x: 0, y: 0, z: 0, duration: 0.3))]), forKey: Self.stateKey)
+        kick(times: 2)
+        after(1.3) { [weak self] in self?.restartStateLoop() }
     }
 
     func hoverBegan() {
@@ -81,26 +91,28 @@ final class RobotAnimator {
         setExpression(.surprised)
         expressionRestore?.invalidate()
         guard animationsEnabled else { return }
-        rig.leftArm.runAction(ease(.rotateTo(x: 0, y: 0, z: -1.25, duration: 0.18)), forKey: Self.stateKey)
-        rig.rightArm.runAction(ease(.rotateTo(x: 0, y: 0, z: 1.25, duration: 0.18)), forKey: Self.stateKey)
         let dangle = SCNAction.repeatForever(.sequence([
-            ease(.rotateTo(x: 0.35, y: 0, z: 0, duration: 0.25)), ease(.rotateTo(x: -0.25, y: 0, z: 0, duration: 0.25)),
+            ease(.rotateTo(x: 0.5, y: 0, z: 0, duration: 0.18)), ease(.rotateTo(x: -0.35, y: 0, z: 0, duration: 0.18)),
         ]))
         rig.leftLeg.runAction(dangle, forKey: Self.stateKey)
-        rig.rightLeg.runAction(.sequence([.wait(duration: 0.12), dangle]), forKey: Self.stateKey)
+        rig.rightLeg.runAction(.sequence([.wait(duration: 0.09), dangle]), forKey: Self.stateKey)
+        rig.root.runAction(.repeatForever(.sequence([ease(.rotateTo(x: 0, y: 0, z: 0.12, duration: 0.3)),
+                                                     ease(.rotateTo(x: 0, y: 0, z: -0.12, duration: 0.3))])),
+                           forKey: Self.stateKey)
     }
 
     func endDrag() {
         isDragging = false
         enter(state, force: true)
-        flash(.happy, for: 1.0)
+        flash(.happy, for: 1.2)
         if animationsEnabled {
-            rig.torso.runAction(.sequence([.scale(to: 0.92, duration: 0.08), .scale(to: 1.0, duration: 0.2)]),
-                                forKey: "poke")
+            // Spring back onto the logo with a wobble.
+            rig.torso.runAction(.sequence([ease(.moveBy(x: 0, y: -0.12, z: 0, duration: 0.12), mode: .easeOut),
+                                           ease(.moveBy(x: 0, y: 0.12, z: 0, duration: 0.25))]), forKey: "spring")
+            after(0.35) { [weak self] in self?.tapLogo() }
         }
     }
 
-    /// Stops all timers and actions (for when the buddy is hidden).
     func pause() {
         isPaused = true
         stateTimers.forEach { $0.invalidate() }
@@ -121,8 +133,8 @@ final class RobotAnimator {
 
     private func enter(_ newState: BuddyState, force: Bool) {
         guard force || newState != state else { return }
-        let previous = state
         state = newState
+        isPlaying = false
         stateTimers.forEach { $0.invalidate() }
         stateTimers.removeAll()
         guard !isPaused else { return }
@@ -130,33 +142,36 @@ final class RobotAnimator {
         baseExpression = expression(for: newState)
         setExpression(baseExpression)
         expressionRestore?.invalidate()
-        rig.blush.runAction(.fadeOpacity(to: baseExpression.showsBlush ? 1 : 0, duration: 0.3))
 
-        let restDuration = previous == .onBreak || newState == .onBreak ? 0.5 : 0.3
-        returnToRest(duration: restDuration, keepMug: newState == .onBreak)
+        returnToRest(duration: 0.35, keepMug: newState == .onBreak)
 
-        if newState == .sleeping {
-            look(at: .zero, duration: 0.8)
-        } else if newState == .focused {
-            look(at: workDirection, duration: 0.5)
+        switch newState {
+        case .sleeping: look(at: .zero, duration: 0.8)
+        case .focused: look(at: workDirection, duration: 0.5)
+        default: break
         }
 
         guard animationsEnabled else {
-            if newState == .onBreak { sitDown(animated: false) }
+            if newState == .onBreak { holdMug(animated: false) }
             if newState == .sleeping { rig.antennaTip.opacity = 0.35 }
             return
         }
 
-        let delay = restDuration
         switch newState {
-        case .idle: runIdle(after: delay)
-        case .sleeping: runSleeping(after: delay)
-        case .focused: runFocused(after: delay)
+        case .idle: runIdle()
+        case .sleeping: runSleeping()
+        case .focused: runFocused()
         case .celebrating: runCelebrating()
         case .onBreak: runBreak()
-        case .curious: runCurious(after: delay)
+        case .curious: runCurious()
         case .encouraging: runEncouraging()
         }
+    }
+
+    /// Restarts the current state's loop after a one-off move (poke, play).
+    private func restartStateLoop() {
+        guard !isDragging, !isPaused else { return }
+        enter(state, force: true)
     }
 
     private func expression(for state: BuddyState) -> Expression {
@@ -171,98 +186,81 @@ final class RobotAnimator {
         }
     }
 
-    private func returnToRest(duration: TimeInterval, keepMug: Bool) {
-        for node in animatedNodes { node.removeAction(forKey: Self.stateKey) }
-        let rest = RobotRig.restArmAngle
-        rig.root.runAction(ease(.group([.move(to: SCNVector3(0, 0, 0), duration: duration),
-                                        .rotateTo(x: 0, y: RobotRig.restYaw, z: 0, duration: duration,
-                                                  usesShortestUnitArc: true)])),
-                           forKey: Self.stateKey)
-        rig.torso.runAction(ease(.group([.move(to: SCNVector3(0, 0.4, 0), duration: duration),
-                                         .rotateTo(x: 0, y: 0, z: 0, duration: duration),
-                                         .scale(to: 1, duration: duration)])), forKey: Self.stateKey)
-        rig.headPivot.runAction(ease(.rotateTo(x: 0, y: 0, z: 0, duration: duration)), forKey: Self.stateKey)
-        rig.leftArm.runAction(ease(.rotateTo(x: 0, y: 0, z: -rest, duration: duration)), forKey: Self.stateKey)
-        rig.rightArm.runAction(ease(.rotateTo(x: 0, y: 0, z: rest, duration: duration)), forKey: Self.stateKey)
-        rig.leftLeg.runAction(ease(.rotateTo(x: 0, y: 0, z: 0, duration: duration)), forKey: Self.stateKey)
-        rig.rightLeg.runAction(ease(.rotateTo(x: 0, y: 0, z: 0, duration: duration)), forKey: Self.stateKey)
-        rig.antennaTip.runAction(.fadeOpacity(to: 1, duration: duration), forKey: Self.stateKey)
-        if !keepMug { rig.mug.runAction(.fadeOut(duration: 0.2), forKey: Self.stateKey) }
-    }
-
-    private func runIdle(after delay: TimeInterval) {
-        breathe(depth: 1.018, period: 3.4, after: delay)
-        let sway = SCNAction.repeatForever(.sequence([
-            ease(.rotateTo(x: 0, y: 0, z: 0.045, duration: 2.3)),
-            ease(.rotateTo(x: 0, y: 0, z: -0.035, duration: 2.7)),
-        ]))
-        rig.headPivot.runAction(.sequence([.wait(duration: delay), sway]), forKey: Self.stateKey)
-        let rest = RobotRig.restArmAngle
-        for (arm, side, offset) in [(rig.leftArm, CGFloat(-1), 0.0), (rig.rightArm, 1, 0.6)] {
-            let armSway = SCNAction.repeatForever(.sequence([
-                ease(.rotateTo(x: 0.05, y: 0, z: (rest + 0.06) * side, duration: 1.9)),
-                ease(.rotateTo(x: -0.03, y: 0, z: rest * side, duration: 2.1)),
-            ]))
-            arm.runAction(.sequence([.wait(duration: delay + offset), armSway]), forKey: Self.stateKey)
+    private func returnToRest(duration d: TimeInterval, keepMug: Bool) {
+        for node in animatedNodes {
+            node.removeAction(forKey: Self.stateKey)
+            node.removeAction(forKey: Self.playKey)
         }
-        pulseAntenna(low: 0.7, period: 2.6)
-        scheduleLookAround(every: 2.5...6)
-        repeatRandomly(every: 10...22) { [weak self] in self?.idleQuirk() }
-    }
-
-    private func idleQuirk() {
-        switch Int.random(in: 0..<5) {
-        case 0: flash(.happy, for: 1.6)
-        case 1:
-            flash(.curious, for: 1.8)
-            rig.headPivot.runAction(.sequence([ease(.rotateTo(x: 0, y: 0, z: 0.22, duration: 0.35)),
-                                               .wait(duration: 1.2),
-                                               ease(.rotateTo(x: 0, y: 0, z: 0, duration: 0.4))]),
-                                    forKey: "quirk")
-        case 2: hop(height: 0.12)
-        case 3: wave(arm: rig.rightArm, side: 1, times: 2)
-        default:
-            // Stretch.
-            let up = SCNAction.group([ease(.scale(to: 1.05, duration: 0.5))])
-            rig.torso.runAction(.sequence([up, .wait(duration: 0.4), ease(.scale(to: 1, duration: 0.5))]),
-                                forKey: "quirk")
-            flash(.relaxed, for: 1.4)
-        }
-    }
-
-    private func runSleeping(after delay: TimeInterval) {
-        breathe(depth: 1.03, period: 5, after: delay)
-        rig.headPivot.runAction(.sequence([.wait(duration: delay),
-                                           ease(.rotateTo(x: 0.2, y: 0, z: 0.14, duration: 1.4))]),
+        rig.root.runAction(ease(.rotateTo(x: 0, y: 0, z: 0, duration: d)), forKey: Self.stateKey)
+        rig.torso.runAction(ease(.group([.move(to: SCNVector3(0, 0, 0), duration: d), .scale(to: 1, duration: d)])),
+                            forKey: Self.stateKey)
+        rig.headPivot.runAction(ease(.group([.rotateTo(x: 0, y: 0, z: 0, duration: d), .scale(to: 1, duration: d)])),
                                 forKey: Self.stateKey)
-        rig.antennaTip.runAction(.sequence([.wait(duration: delay), .fadeOpacity(to: 0.3, duration: 1.5)]),
-                                 forKey: Self.stateKey)
-        repeatEvery(1.8, initialDelay: 1.0) { [weak self] in
-            guard let self else { return }
-            SceneEffects.floatZ(in: self.rig.effects, from: SCNVector3(0.55, 2.55, 0.4))
+        for (arm, side) in [(rig.leftArm, CGFloat(-1)), (rig.rightArm, 1)] {
+            arm.runAction(ease(.group([.rotateTo(x: 0, y: 0, z: grip * side, duration: d),
+                                       .customScale(x: 1, y: 1, duration: d)])), forKey: Self.stateKey)
+        }
+        rig.leftLeg.runAction(ease(.rotateTo(x: 0, y: 0, z: 0, duration: d)), forKey: Self.stateKey)
+        rig.rightLeg.runAction(ease(.rotateTo(x: 0, y: 0, z: 0, duration: d)), forKey: Self.stateKey)
+        rig.antennaTip.runAction(.fadeOpacity(to: 1, duration: d), forKey: Self.stateKey)
+        if !keepMug { rig.mug.runAction(.fadeOut(duration: 0.2), forKey: Self.stateKey) }
+        rig.blush.runAction(.fadeOpacity(to: baseExpression.showsBlush ? 1 : 0, duration: 0.3))
+    }
+
+    private func runIdle() {
+        swing(amplitude: 0.07, period: 3.4)
+        breathe(depth: 1.025, period: 3.0)
+        dangleLegs(amount: 0.18, period: 2.4)
+        pulseAntenna(low: 0.6, period: 2.6)
+        scheduleLookAround(every: 2.5...6)
+        repeatRandomly(every: 7...15) { [weak self] in self?.play() }
+    }
+
+    /// Bimo plays with the Apple logo.
+    private func play() {
+        guard !isPlaying, !isDragging else { return }
+        switch Int.random(in: 0..<6) {
+        case 0: peekAtLogo()
+        case 1: tapLogo()
+        case 2: spin()
+        case 3: waveOneHand()
+        case 4: wiggleLogo()
+        default: flash(.happy, for: 1.6)
         }
     }
 
-    private func runFocused(after delay: TimeInterval) {
-        breathe(depth: 1.015, period: 3, after: delay)
-        rig.torso.runAction(.sequence([.wait(duration: delay), ease(.rotateTo(x: 0.06, y: 0, z: 0, duration: 0.6))]),
-                            forKey: "lean")
-        // Small encouragements: a determined nod or a fist pump now and then.
+    private func runSleeping() {
+        swing(amplitude: 0.025, period: 5.5)
+        breathe(depth: 1.04, period: 5)
+        rig.headPivot.runAction(ease(.rotateTo(x: 0.15, y: 0, z: 0.16, duration: 1.4)), forKey: Self.stateKey)
+        for leg in [rig.leftLeg, rig.rightLeg] {
+            leg.runAction(ease(.rotateTo(x: 0.15, y: 0, z: 0, duration: 1.2)), forKey: Self.stateKey)
+        }
+        rig.antennaTip.runAction(.fadeOpacity(to: 0.3, duration: 1.5), forKey: Self.stateKey)
+        repeatEvery(1.9, initialDelay: 1.0) { [weak self] in
+            guard let self else { return }
+            SceneEffects.floatZ(in: self.rig.effects, from: SCNVector3(0.5, -0.55, 0.5))
+        }
+    }
+
+    private func runFocused() {
+        swing(amplitude: 0.02, period: 4)
+        breathe(depth: 1.015, period: 3)
+        // Small encouragements: a determined nod or a quick kick now and then.
         repeatRandomly(every: 9...16) { [weak self] in
             guard let self else { return }
             if Bool.random() {
-                self.wave(arm: self.rig.rightArm, side: 1, times: 1, high: 2.3)
-            } else {
-                self.rig.headPivot.runAction(.sequence([ease(.rotateTo(x: 0.12, y: 0, z: 0, duration: 0.18)),
+                self.rig.headPivot.runAction(.sequence([ease(.rotateTo(x: 0.2, y: 0, z: 0, duration: 0.18)),
                                                         ease(.rotateTo(x: 0, y: 0, z: 0, duration: 0.25))]),
-                                             forKey: "quirk")
+                                             forKey: Self.playKey)
+            } else {
+                self.kick(times: 1)
             }
             self.look(at: self.workDirection, duration: 0.4)
         }
-        // Occasionally glance away and back, like checking on the user.
         repeatRandomly(every: 6...12) { [weak self] in
             guard let self, Date() > self.gazeFollowUntil else { return }
-            self.look(at: CGPoint(x: CGFloat.random(in: -0.3...0.3), y: 0), duration: 0.3)
+            self.look(at: CGPoint(x: CGFloat.random(in: -0.3...0.3), y: 0.2), duration: 0.3)
             self.after(0.9) { [weak self] in
                 guard let self, self.state == .focused else { return }
                 self.look(at: self.workDirection, duration: 0.35)
@@ -272,125 +270,213 @@ final class RobotAnimator {
 
     private func runCelebrating() {
         look(at: .zero, duration: 0.2)
-        let jump = SCNAction.sequence([
-            ease(.moveBy(x: 0, y: 0.38, z: 0, duration: 0.24), mode: .easeOut),
-            ease(.moveBy(x: 0, y: -0.38, z: 0, duration: 0.22), mode: .easeIn),
-            .wait(duration: 0.06),
-        ])
-        let spinJump = SCNAction.group([jump, .rotateBy(x: 0, y: .pi * 2, z: 0, duration: 0.52)])
-        rig.root.runAction(.repeatForever(.sequence([jump, jump, spinJump])), forKey: Self.stateKey)
-        for (arm, side, phase) in [(rig.leftArm, CGFloat(-1), 0.0), (rig.rightArm, 1, 0.13)] {
-            let waveLoop = SCNAction.repeatForever(.sequence([
-                ease(.rotateTo(x: 0, y: 0, z: 2.75 * side, duration: 0.26)),
-                ease(.rotateTo(x: 0, y: 0, z: 2.2 * side, duration: 0.26)),
-            ]))
-            arm.runAction(.sequence([ease(.rotateTo(x: 0, y: 0, z: 2.5 * side, duration: 0.18)),
-                                     .wait(duration: phase), waveLoop]), forKey: Self.stateKey)
-        }
-        for (leg, phase) in [(rig.leftLeg, 0.0), (rig.rightLeg, 0.25)] {
-            let kick = SCNAction.repeatForever(.sequence([ease(.rotateTo(x: -0.4, y: 0, z: 0, duration: 0.25)),
-                                                          ease(.rotateTo(x: 0.15, y: 0, z: 0, duration: 0.25))]))
-            leg.runAction(.sequence([.wait(duration: phase), kick]), forKey: Self.stateKey)
-        }
-        SceneEffects.confettiBurst(in: rig.effects, at: SCNVector3(0, 2.9, -0.2))
-        repeatEvery(1.8, initialDelay: 1.8) { [weak self] in
+        swing(amplitude: 0.3, period: 0.9)
+        dangleLegs(amount: 0.6, period: 0.5)
+        rig.headLook.runAction(.repeatForever(.sequence([.wait(duration: 0.6),
+                                                         ease(.rotateBy(x: 0, y: .pi * 2, z: 0, duration: 0.6)),
+                                                         .wait(duration: 0.6)])), forKey: Self.playKey)
+        rig.torso.runAction(.repeatForever(.sequence([
+            ease(.moveBy(x: 0, y: 0.12, z: 0, duration: 0.18), mode: .easeOut),
+            ease(.moveBy(x: 0, y: -0.12, z: 0, duration: 0.18), mode: .easeIn),
+        ])), forKey: Self.stateKey)
+        SceneEffects.confettiBurst(in: rig.effects, at: logoPoint)
+        SceneEffects.sparkle(in: rig.effects, at: logoPoint, color: rig.palette.accent)
+        repeatEvery(1.6, initialDelay: 1.6) { [weak self] in
             guard let self else { return }
-            SceneEffects.confettiBurst(in: self.rig.effects, at: SCNVector3(CGFloat.random(in: -0.4...0.4), 2.9, -0.2))
+            SceneEffects.confettiBurst(in: self.rig.effects, at: self.logoPoint)
         }
     }
 
     private func runBreak() {
-        sitDown(animated: true)
-        breathe(depth: 1.02, period: 4, after: 0.6)
-        look(at: CGPoint(x: 0.1, y: 0.15), duration: 0.6)
+        holdMug(animated: true)
+        swing(amplitude: 0.03, period: 4.5)
+        breathe(depth: 1.02, period: 4)
         rig.mug.runAction(.sequence([.wait(duration: 0.4), .fadeIn(duration: 0.3)]), forKey: Self.stateKey)
         repeatRandomly(every: 4.5...7.5) { [weak self] in self?.sip() }
     }
 
-    private func sitDown(animated: Bool) {
+    /// Hang by the left hand, hold a coffee out with the right.
+    private func holdMug(animated: Bool) {
         let d = animated ? 0.5 : 0
-        rig.root.runAction(ease(.move(to: SCNVector3(0, -0.24, 0), duration: d)), forKey: Self.stateKey)
-        rig.leftLeg.runAction(ease(.rotateTo(x: -1.35, y: 0, z: -0.12, duration: d)), forKey: Self.stateKey)
-        rig.rightLeg.runAction(ease(.rotateTo(x: -1.35, y: 0, z: 0.12, duration: d)), forKey: Self.stateKey)
-        rig.rightArm.runAction(ease(.rotateTo(x: -1.05, y: 0, z: 0.35, duration: d)), forKey: Self.stateKey)
-        rig.leftArm.runAction(ease(.rotateTo(x: 0, y: 0, z: -0.35, duration: d)), forKey: Self.stateKey)
-        // Counter-rotate so the mug stays upright in the raised hand.
-        rig.mug.eulerAngles = SCNVector3(1.05, 0, -0.35)
+        rig.rightArm.runAction(ease(.rotateTo(x: 0, y: 0, z: -2.1, duration: d)), forKey: Self.stateKey)
+        rig.mug.eulerAngles = SCNVector3(0, 0, 2.1)
+        rig.root.runAction(ease(.rotateTo(x: 0, y: 0, z: -0.1, duration: d)), forKey: Self.stateKey)
+        rig.leftLeg.runAction(ease(.rotateTo(x: -0.5, y: 0, z: 0.2, duration: d)), forKey: Self.stateKey)
+        rig.rightLeg.runAction(ease(.rotateTo(x: -0.3, y: 0, z: -0.15, duration: d)), forKey: Self.stateKey)
         if !animated { rig.mug.opacity = 1 }
     }
 
     private func sip() {
         guard state == .onBreak else { return }
-        let raise = ease(.rotateTo(x: -1.75, y: 0, z: 0.75, duration: 0.6))
-        let lower = ease(.rotateTo(x: -1.05, y: 0, z: 0.35, duration: 0.6))
+        let raise = ease(.rotateTo(x: 0, y: 0, z: -1.45, duration: 0.6))
+        let lower = ease(.rotateTo(x: 0, y: 0, z: -2.1, duration: 0.6))
         rig.rightArm.runAction(.sequence([raise, .wait(duration: 0.9), lower]), forKey: Self.stateKey)
-        // Tip the mug a little while sipping.
-        rig.mug.runAction(.sequence([ease(.rotateTo(x: 1.45, y: 0, z: -0.55, duration: 0.6)), .wait(duration: 0.9),
-                                     ease(.rotateTo(x: 1.05, y: 0, z: -0.35, duration: 0.6))]), forKey: "sip")
-        rig.headPivot.runAction(.sequence([.wait(duration: 0.4), ease(.rotateTo(x: -0.12, y: 0, z: 0, duration: 0.4)),
-                                           .wait(duration: 0.7), ease(.rotateTo(x: 0, y: 0, z: 0, duration: 0.5))]),
-                                forKey: Self.stateKey)
+        rig.mug.runAction(.sequence([ease(.rotateTo(x: 0, y: 0, z: 2.0, duration: 0.6)), .wait(duration: 0.9),
+                                     ease(.rotateTo(x: 0, y: 0, z: 2.1, duration: 0.6))]), forKey: "sip")
+        look(at: CGPoint(x: 0.7, y: 0.1), duration: 0.5)
         after(0.5) { [weak self] in self?.flash(.happy, for: 1.2) }
+        after(1.8) { [weak self] in self?.look(at: CGPoint(x: 0.1, y: 0), duration: 0.5) }
     }
 
-    private func runCurious(after delay: TimeInterval) {
+    private func runCurious() {
         let side: CGFloat = Bool.random() ? 1 : -1
-        look(at: CGPoint(x: 0.7 * side, y: 0.1), duration: 0.25)
+        look(at: CGPoint(x: 0.7 * side, y: -0.1), duration: 0.25)
         rig.headPivot.runAction(.sequence([
-            .wait(duration: delay * 0.5),
-            ease(.rotateTo(x: 0, y: 0, z: -0.26 * side, duration: 0.35)),
+            ease(.rotateTo(x: 0, y: 0, z: -0.3 * side, duration: 0.35)),
             .wait(duration: 0.9),
-            ease(.rotateTo(x: 0, y: 0, z: 0.18 * side, duration: 0.45)),
+            ease(.rotateTo(x: 0, y: 0, z: 0.2 * side, duration: 0.45)),
         ]), forKey: Self.stateKey)
-        rig.root.runAction(ease(.rotateTo(x: 0, y: RobotRig.restYaw + 0.25 * side, z: 0, duration: 0.4)),
-                           forKey: Self.stateKey)
+        swing(amplitude: 0.05, period: 2.2)
         after(1.1) { [weak self] in self?.look(at: CGPoint(x: -0.3 * side, y: 0), duration: 0.3) }
     }
 
     private func runEncouraging() {
         rig.blush.runAction(.fadeIn(duration: 0.2))
-        wave(arm: rig.rightArm, side: 1, times: 3)
-        let bounce = SCNAction.repeatForever(.sequence([
-            ease(.moveBy(x: 0, y: 0.08, z: 0, duration: 0.25)), ease(.moveBy(x: 0, y: -0.08, z: 0, duration: 0.25)),
-        ]))
-        rig.root.runAction(bounce, forKey: Self.stateKey)
-        repeatEvery(0.45, initialDelay: 0.1) { [weak self] in
+        waveOneHand()
+        rig.torso.runAction(.repeatForever(.sequence([
+            ease(.moveBy(x: 0, y: 0.06, z: 0, duration: 0.25)), ease(.moveBy(x: 0, y: -0.06, z: 0, duration: 0.25)),
+        ])), forKey: Self.stateKey)
+        repeatEvery(0.5, initialDelay: 0.1) { [weak self] in
             guard let self else { return }
-            SceneEffects.floatHeart(in: self.rig.effects, from: SCNVector3(0, 1.4, 0.6))
+            SceneEffects.floatHeart(in: self.rig.effects, from: SCNVector3(0.1, -0.9, 0.6))
         }
         after(1.4) { [weak self] in self?.flash(.love, for: 1.2) }
     }
 
+    // MARK: Play routines
+
+    /// Pull-up to peek at the logo.
+    private func peekAtLogo() {
+        guard animationsEnabled else { return }
+        isPlaying = true
+        let up: CGFloat = 0.24
+        let shoulder = RobotRig.shoulder
+        let raisedAngle = atan2(shoulder.x - RobotRig.handSpread, -(shoulder.y + up))
+        let raisedScale = hypot(shoulder.x - RobotRig.handSpread, shoulder.y + up) / RobotRig.armLength
+        rig.torso.runAction(.sequence([ease(.moveBy(x: 0, y: up, z: 0, duration: 0.45)), .wait(duration: 1.2),
+                                       ease(.moveBy(x: 0, y: -up, z: 0, duration: 0.45))]), forKey: Self.playKey)
+        for (arm, side) in [(rig.leftArm, CGFloat(-1)), (rig.rightArm, 1)] {
+            arm.runAction(.sequence([
+                ease(.group([.rotateTo(x: 0, y: 0, z: raisedAngle * side, duration: 0.45),
+                             .customScale(x: 1, y: raisedScale, duration: 0.45)])),
+                .wait(duration: 1.2),
+                ease(.group([.rotateTo(x: 0, y: 0, z: grip * side, duration: 0.45),
+                             .customScale(x: 1, y: 1, duration: 0.45)])),
+            ]), forKey: Self.playKey)
+        }
+        look(at: CGPoint(x: 0, y: 1), duration: 0.4)
+        after(0.5) { [weak self] in self?.flash(.happy, for: 1.0) }
+        after(2.1) { [weak self] in
+            self?.look(at: .zero, duration: 0.4)
+            self?.isPlaying = false
+        }
+    }
+
+    /// Let go with one hand and boop the logo. Sparkles!
+    private func tapLogo() {
+        guard animationsEnabled, !isPlaying else { return }
+        isPlaying = true
+        let arm = rig.rightArm
+        let reach = grip + 0.25
+        arm.runAction(.sequence([
+            ease(.rotateTo(x: 0, y: 0, z: -0.6, duration: 0.25)),
+            ease(.rotateTo(x: 0, y: 0, z: reach, duration: 0.18), mode: .easeIn),
+            ease(.rotateTo(x: 0, y: 0, z: -0.3, duration: 0.2), mode: .easeOut),
+            ease(.rotateTo(x: 0, y: 0, z: reach, duration: 0.18), mode: .easeIn),
+            ease(.rotateTo(x: 0, y: 0, z: grip, duration: 0.3)),
+        ]), forKey: Self.playKey)
+        look(at: CGPoint(x: 0, y: 1), duration: 0.3)
+        for delay in [0.43, 0.81] {
+            after(delay) { [weak self] in
+                guard let self else { return }
+                SceneEffects.sparkle(in: self.rig.effects, at: self.logoPoint, color: self.rig.palette.accent)
+            }
+        }
+        after(0.9) { [weak self] in self?.flash(.happy, for: 1.2) }
+        after(1.3) { [weak self] in
+            self?.look(at: .zero, duration: 0.4)
+            self?.isPlaying = false
+        }
+    }
+
+    private func spin() {
+        guard animationsEnabled else { return }
+        rig.headLook.runAction(ease(.rotateBy(x: 0, y: .pi * 2, z: 0, duration: 0.8)), forKey: Self.playKey)
+        kick(times: 2)
+        after(0.8) { [weak self] in self?.flash(.happy, for: 1.0) }
+    }
+
+    /// Hang by one hand and wave.
+    private func waveOneHand() {
+        guard animationsEnabled else { return }
+        rig.root.runAction(.sequence([ease(.rotateTo(x: 0, y: 0, z: -0.1, duration: 0.3)), .wait(duration: 1.6),
+                                      ease(.rotateTo(x: 0, y: 0, z: 0, duration: 0.4))]), forKey: Self.playKey)
+        var steps: [SCNAction] = [ease(.rotateTo(x: 0, y: 0, z: -0.9, duration: 0.3))]
+        for _ in 0..<3 {
+            steps.append(ease(.rotateTo(x: 0, y: 0, z: -1.4, duration: 0.18)))
+            steps.append(ease(.rotateTo(x: 0, y: 0, z: -0.9, duration: 0.18)))
+        }
+        steps.append(ease(.rotateTo(x: 0, y: 0, z: grip, duration: 0.35)))
+        rig.rightArm.runAction(.sequence(steps), forKey: Self.playKey)
+    }
+
+    /// Shake the logo like a jungle gym.
+    private func wiggleLogo() {
+        guard animationsEnabled else { return }
+        var steps: [SCNAction] = []
+        for _ in 0..<4 {
+            steps.append(ease(.rotateTo(x: 0, y: 0, z: 0.14, duration: 0.09)))
+            steps.append(ease(.rotateTo(x: 0, y: 0, z: -0.14, duration: 0.09)))
+        }
+        steps.append(ease(.rotateTo(x: 0, y: 0, z: 0, duration: 0.15)))
+        rig.root.runAction(.sequence(steps), forKey: Self.playKey)
+        SceneEffects.sparkle(in: rig.effects, at: logoPoint, color: rig.palette.accent)
+        flash(.wink, for: 1.0)
+    }
+
     // MARK: Building blocks
 
-    private func breathe(depth: CGFloat, period: TimeInterval, after delay: TimeInterval) {
+    private func swing(amplitude: CGFloat, period: TimeInterval) {
+        let loop = SCNAction.repeatForever(.sequence([
+            ease(.rotateTo(x: 0, y: 0, z: amplitude, duration: period / 2)),
+            ease(.rotateTo(x: 0, y: 0, z: -amplitude, duration: period / 2)),
+        ]))
+        rig.root.runAction(.sequence([.wait(duration: 0.35), loop]), forKey: Self.stateKey)
+    }
+
+    private func breathe(depth: CGFloat, period: TimeInterval) {
         let loop = SCNAction.repeatForever(.sequence([ease(.scale(to: depth, duration: period / 2)),
                                                       ease(.scale(to: 1, duration: period / 2))]))
-        rig.torso.runAction(.sequence([.wait(duration: delay), loop]), forKey: Self.stateKey)
+        rig.headPivot.runAction(.sequence([.wait(duration: 0.35), loop]), forKey: Self.stateKey)
+    }
+
+    private func dangleLegs(amount: CGFloat, period: TimeInterval) {
+        for (leg, phase) in [(rig.leftLeg, 0.0), (rig.rightLeg, period / 2)] {
+            let loop = SCNAction.repeatForever(.sequence([
+                ease(.rotateTo(x: -amount, y: 0, z: 0, duration: period / 2)),
+                ease(.rotateTo(x: amount * 0.5, y: 0, z: 0, duration: period / 2)),
+            ]))
+            leg.runAction(.sequence([.wait(duration: 0.35 + phase), loop]), forKey: Self.stateKey)
+        }
+    }
+
+    private func kick(times: Int) {
+        guard animationsEnabled else { return }
+        for (leg, delay) in [(rig.leftLeg, 0.0), (rig.rightLeg, 0.12)] {
+            var steps: [SCNAction] = [.wait(duration: delay)]
+            for _ in 0..<times {
+                steps.append(ease(.rotateTo(x: -0.8, y: 0, z: 0, duration: 0.14)))
+                steps.append(ease(.rotateTo(x: 0.2, y: 0, z: 0, duration: 0.14)))
+            }
+            steps.append(ease(.rotateTo(x: 0, y: 0, z: 0, duration: 0.15)))
+            leg.runAction(.sequence(steps), forKey: Self.playKey)
+        }
     }
 
     private func pulseAntenna(low: CGFloat, period: TimeInterval) {
         rig.antennaTip.runAction(.repeatForever(.sequence([.fadeOpacity(to: low, duration: period / 2),
                                                            .fadeOpacity(to: 1, duration: period / 2)])),
                                  forKey: Self.stateKey)
-    }
-
-    private func hop(height: CGFloat) {
-        guard animationsEnabled else { return }
-        rig.root.runAction(.sequence([ease(.moveBy(x: 0, y: height, z: 0, duration: 0.16), mode: .easeOut),
-                                      ease(.moveBy(x: 0, y: -height, z: 0, duration: 0.16), mode: .easeIn)]),
-                           forKey: "hop")
-    }
-
-    private func wave(arm: SCNNode, side: CGFloat, times: Int, high: CGFloat = 2.5) {
-        guard animationsEnabled else { return }
-        var steps: [SCNAction] = [ease(.rotateTo(x: 0, y: 0, z: high * side, duration: 0.25))]
-        for _ in 0..<times {
-            steps.append(ease(.rotateTo(x: 0, y: 0, z: (high - 0.4) * side, duration: 0.18)))
-            steps.append(ease(.rotateTo(x: 0, y: 0, z: high * side, duration: 0.18)))
-        }
-        steps.append(ease(.rotateTo(x: 0, y: 0, z: RobotRig.restArmAngle * side, duration: 0.35)))
-        arm.runAction(.sequence(steps), forKey: "wave")
     }
 
     // MARK: Face
@@ -401,7 +487,6 @@ final class RobotAnimator {
         let s = RobotRig.eyeScale
         rig.leftEye.geometry = rig.eyeGeometry(new.leftEye)
         rig.rightEye.geometry = rig.eyeGeometry(new.rightEye)
-        // A quick squash-and-pop makes expression changes feel alive.
         for (eye, sign, factor) in [(rig.leftEye, CGFloat(1), new.leftScale), (rig.rightEye, -1, new.rightScale)] {
             eye.removeAction(forKey: "blink")
             eye.scale = SCNVector3(s * sign, s * 0.4 * factor, 1)
@@ -418,7 +503,7 @@ final class RobotAnimator {
             let close = SCNAction.customScale(x: s * sign, y: s * 0.08, duration: 0.06)
             let open = SCNAction.customScale(x: s * sign, y: s * factor, duration: 0.09)
             var steps = [close, open]
-            if Int.random(in: 0..<5) == 0 { steps += [.wait(duration: 0.08), close, open] }  // double blink
+            if Int.random(in: 0..<5) == 0 { steps += [.wait(duration: 0.08), close, open] }
             eye.runAction(.sequence(steps), forKey: "blink")
         }
     }
@@ -436,17 +521,20 @@ final class RobotAnimator {
         SCNTransaction.begin()
         SCNTransaction.animationDuration = duration
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        rig.eyesLook.position = SCNVector3(x * 0.08, 0.63 + y * 0.05, 0.795)
-        rig.headLook.eulerAngles = SCNVector3(-y * 0.18, x * 0.38, 0)
+        rig.eyesLook.position = SCNVector3(x * 0.07, 0.1 + y * 0.05, 0.66)
+        let yaw = rig.headLook.eulerAngles.y
+        // Keep any completed spins (multiples of 2π) so the body does not unwind.
+        let turns = (yaw / (.pi * 2)).rounded() * .pi * 2
+        rig.headLook.eulerAngles = SCNVector3(-y * 0.2, turns + x * 0.35, 0)
         SCNTransaction.commit()
     }
 
     private func scheduleLookAround(every range: ClosedRange<TimeInterval>) {
         repeatRandomly(every: range) { [weak self] in
-            guard let self, Date() > self.gazeFollowUntil else { return }
+            guard let self, Date() > self.gazeFollowUntil, !self.isPlaying else { return }
             let target = Int.random(in: 0..<4) == 0
                 ? CGPoint.zero
-                : CGPoint(x: CGFloat.random(in: -0.8...0.8), y: CGFloat.random(in: -0.3...0.5))
+                : CGPoint(x: CGFloat.random(in: -0.8...0.8), y: CGFloat.random(in: -0.4...0.6))
             self.look(at: target, duration: Double.random(in: 0.25...0.5))
         }
     }
@@ -469,7 +557,6 @@ final class RobotAnimator {
         stateTimers.append(timer)
     }
 
-    /// Runs `block` repeatedly at random intervals until the state changes.
     private func repeatRandomly(every range: ClosedRange<TimeInterval>, _ block: @escaping @MainActor () -> Void) {
         let currentState = state
         func schedule() {
@@ -505,13 +592,12 @@ nonisolated enum ScaleAction {
 
     static func make(x: CGFloat, y: CGFloat, duration: TimeInterval) -> SCNAction {
         let start = Start()
-        let action = SCNAction.customAction(duration: duration) { node, elapsed in
+        return SCNAction.customAction(duration: duration) { node, elapsed in
             let from = start.scale ?? node.scale
             if start.scale == nil { start.scale = from }
             let t = duration > 0 ? min(1, elapsed / CGFloat(duration)) : 1
             node.scale = SCNVector3(from.x + (x - from.x) * t, from.y + (y - from.y) * t, from.z)
             if t >= 1 { start.scale = nil }
         }
-        return action
     }
 }

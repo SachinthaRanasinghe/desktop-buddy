@@ -1,6 +1,6 @@
 import AppKit
 
-/// Right-click menu on the robot.
+/// Right-click menu on Bimo.
 final class BuddyContextMenu: NSObject {
     private let coordinator: BuddyCoordinator
     var openDashboard: (DashboardTab) -> Void = { _ in }
@@ -39,20 +39,10 @@ final class BuddyContextMenu: NSObject {
         menu.addItem(item("Celebrate!", #selector(celebrate)))
         menu.addItem(.separator())
 
-        let positions = NSMenuItem(title: "Move To", action: nil, keyEquivalent: "")
-        let sub = NSMenu()
-        for preset in StartPosition.allCases where preset != .remembered {
-            let entry = item(preset.title, #selector(moveTo(_:)))
-            entry.representedObject = preset.rawValue
-            sub.addItem(entry)
-        }
-        positions.submenu = sub
-        menu.addItem(positions)
-
         let clickThrough = item("Click-Through", #selector(toggleClickThrough))
         clickThrough.state = coordinator.settings.clickThrough ? .on : .off
         menu.addItem(clickThrough)
-        menu.addItem(item("Hide Buddy", #selector(hideBuddy)))
+        menu.addItem(item("Hide Bimo", #selector(hideBuddy)))
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(settings)))
         menu.addItem(item("Quit Desktop Buddy", #selector(quit)))
@@ -74,10 +64,6 @@ final class BuddyContextMenu: NSObject {
     @objc private func showTasks() { openDashboard(.tasks) }
     @objc private func showStats() { openDashboard(.stats) }
     @objc private func celebrate() { coordinator.celebrate() }
-    @objc private func moveTo(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let preset = StartPosition(rawValue: raw) else { return }
-        coordinator.moveBuddy(to: preset)
-    }
     @objc private func toggleClickThrough() { coordinator.settings.clickThrough.toggle() }
     @objc private func hideBuddy() { coordinator.setBuddyVisible(false) }
     @objc private func settings() { openSettings() }

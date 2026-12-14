@@ -66,41 +66,6 @@ import Testing
     }
 }
 
-@Suite struct PlacementTests {
-    let screen = CGRect(x: 0, y: 40, width: 1440, height: 860)
-    let size = CGSize(width: 230, height: 346)
-
-    @Test func bottomRightDefault() {
-        let o = BuddyPlacement.origin(preset: .remembered, size: size, remembered: nil, visibleFrames: [screen])
-        #expect(o == CGPoint(x: 1440 - 230 - BuddyPlacement.margin, y: 40))
-    }
-
-    @Test func rememberedPositionIsKept() {
-        let o = BuddyPlacement.origin(preset: .remembered, size: size, remembered: CGPoint(x: 300, y: 200),
-                                      visibleFrames: [screen])
-        #expect(o == CGPoint(x: 300, y: 200))
-    }
-
-    @Test func offscreenRememberedPositionFallsBack() {
-        // e.g. the external display it was on is unplugged
-        let o = BuddyPlacement.origin(preset: .remembered, size: size, remembered: CGPoint(x: 3000, y: 200),
-                                      visibleFrames: [screen])
-        #expect(o == CGPoint(x: 1440 - 230 - BuddyPlacement.margin, y: 40))
-    }
-
-    @Test func presetsIgnoreRememberedPosition() {
-        let o = BuddyPlacement.origin(preset: .topLeft, size: size, remembered: CGPoint(x: 300, y: 200),
-                                      visibleFrames: [screen])
-        #expect(o == CGPoint(x: BuddyPlacement.margin, y: 900 - 346))
-    }
-
-    @Test func directionPointsToScreenCenter() {
-        let d = BuddyPlacement.directionToScreenCenter(robotCenter: CGPoint(x: 1400, y: 100), screen: screen)
-        #expect(d.x < 0)
-        #expect(d.y > 0)
-    }
-}
-
 @Suite struct ExpressionTests {
     @Test func everyEyeShapeHasAPath() {
         for shape in EyeShape.allCases {
