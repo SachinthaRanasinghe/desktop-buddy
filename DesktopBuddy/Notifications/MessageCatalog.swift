@@ -70,11 +70,12 @@ enum MessageCatalog {
             "I believe in you!",
             "Keep going, you've got this!",
         ],
-        .dodged: [
-            "Eep! Coming through!",
-            "Oops, your menu! Moving!",
-            "Zoom! Out of your way.",
-            "Whoops, sorry!",
+        .petted: [
+            "Hi there!",
+            "Hehe, hello!",
+            "You found me!",
+            "Beep boop!",
+            "That's my cursor friend!",
         ],
     ]
 }

@@ -10,8 +10,8 @@ final class BuddyWindowController {
     let animator: RobotAnimator
     let bubble = SpeechBubbleModel()
 
-    /// Called when the cursor touches Bimo and he scoots away.
-    var onDodge: (() -> Void)?
+    /// Called when the cursor comes to rest on Bimo.
+    var onPetted: (() -> Void)?
     /// Screen x of the focus timer in the menu bar, if it is showing.
     var focusSpotScreenX: (() -> CGFloat?)?
 
@@ -25,6 +25,8 @@ final class BuddyWindowController {
     private var screenObserver: NSObjectProtocol?
     private var lastMouse = CGPoint(x: -1, y: -1)
     private var wantsVisible = false
+    private var hovering = false
+    private var lastStageRefresh = Date.distantPast
     private(set) var scale: CGFloat
 
     init(scale: CGFloat) {
@@ -65,8 +67,8 @@ final class BuddyWindowController {
             MainActor.assumeIsolated { self?.relayout() }
         }
         relayout()
-        // Start somewhere near the left, by the Apple logo.
-        rig.root.position = SCNVector3(animator.planner.clamp((MenuBarLayout.logoCenterX + 60) / pointsPerUnit),
+        // Start in the middle of the bar.
+        rig.root.position = SCNVector3(animator.planner.clamp(panel.frame.width / 2 / pointsPerUnit),
                                        animator.groundY, 0)
     }
 
@@ -144,12 +146,32 @@ final class BuddyWindowController {
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, right.minX > left.maxX {
             notch = (left.maxX - frame.minX)...(right.minX - frame.minX)
         }
-        let segments = MenuBarLayout.walkableSegments(width: frame.width, notch: notch)
+        let statusLeft = Self.statusItemsMinX(menuBar: frame).map { $0 - frame.minX }
+        let segments = MenuBarLayout.walkableSegments(width: frame.width, notch: notch, statusItemsMinX: statusLeft)
             .map { ($0.lowerBound / pointsPerUnit)...($0.upperBound / pointsPerUnit) }
-        let logo = MenuBarLayout.logoCenterX / pointsPerUnit
-        animator.planner = WanderPlanner(segments: segments, minimumStep: 3, maximumStep: 40,
-                                         logoX: segments.first?.contains(logo + 1.4) == true ? logo : nil)
+        animator.planner = WanderPlanner(segments: segments, minimumStep: 3, maximumStep: 25)
         animator.snapToStage()
+        lastStageRefresh = .now
+    }
+
+    /// Left edge of the status icons on the right of the menu bar. Uses only window positions
+    /// (no window titles or content, so no Screen Recording permission is needed).
+    private static func statusItemsMinX(menuBar: CGRect) -> CGFloat? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]],
+              let screenHeight = NSScreen.screens.first?.frame.height else { return nil }
+        let statusLevel = Int(CGWindowLevelForKey(.statusWindow))
+        var minX: CGFloat?
+        for info in list {
+            guard (info[kCGWindowLayer as String] as? Int) == statusLevel,
+                  let b = info[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = b["X"], let y = b["Y"], let w = b["Width"], let h = b["Height"],
+                  w < 400, h <= menuBar.height + 2 else { continue }
+            // CoreGraphics uses a top-left origin; the menu bar is at y ≈ 0.
+            let appKitY = screenHeight - y - h
+            guard abs(appKitY - menuBar.minY) < 4, x > menuBar.midX - 200 else { continue }
+            minX = min(minX ?? x, x)
+        }
+        return minX
     }
 
     // MARK: Bubble
@@ -195,6 +217,8 @@ final class BuddyWindowController {
     private func tick() {
         guard panel.isVisible else { return }
         if bubble.current != nil { positionBubble() }
+        // Status icons come and go; refresh the stage now and then.
+        if Date().timeIntervalSince(lastStageRefresh) > 20 { relayout() }
 
         let mouse = NSEvent.mouseLocation
         guard mouse != lastMouse else { return }
@@ -203,10 +227,16 @@ final class BuddyWindowController {
         let bimoX = bimoScreenX
         let bodyHalfWidth = 0.8 * pointsPerUnit
         let inBar = mouse.y >= frame.minY - 3 && mouse.y <= frame.maxY + 1
+        let gap = abs(mouse.x - bimoX)
 
-        if inBar && abs(mouse.x - bimoX) < bodyHalfWidth + 6 {
-            if animator.dodge(awayFrom: (mouse.x - frame.minX) / pointsPerUnit) { onDodge?() }
-            return
+        // Hover with a little hysteresis so he does not flicker between greeting and walking.
+        if !hovering && inBar && gap < bodyHalfWidth + 4 {
+            hovering = true
+            animator.hoverBegan()
+            onPetted?()
+        } else if hovering && (!inBar || gap > bodyHalfWidth + 16) {
+            hovering = false
+            animator.hoverEnded()
         }
         let center = CGPoint(x: bimoX, y: frame.minY + MenuBarLayout.groundInset + 0.85 * pointsPerUnit)
         let dx = mouse.x - center.x, dy = mouse.y - center.y

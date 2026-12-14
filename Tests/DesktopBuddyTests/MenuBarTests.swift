@@ -27,21 +27,32 @@ import Testing
         }
     }
 
-    @Test func defaultSizeIsTiny() {
+    @Test func defaultSizeFillsTheBar() {
         let ppu = MenuBarLayout.pointsPerUnit(menuBarHeight: 30, scale: 1)
-        #expect(abs(RobotRig.height * ppu - 22) < 0.01)
+        let height = RobotRig.height * ppu
+        #expect(height >= 26)
+        #expect(height + MenuBarLayout.groundInset <= 30)
     }
 
-    @Test func notchSplitsTheBar() {
+    @Test func playsInTheMiddleOfTheBar() {
+        let segments = MenuBarLayout.walkableSegments(width: 1680, notch: nil)
+        #expect(segments == [504...1176])
+    }
+
+    @Test func notchSplitsTheMiddle() {
         let segments = MenuBarLayout.walkableSegments(width: 1512, notch: 660...852)
         #expect(segments.count == 2)
         #expect(segments[0].upperBound < 660)
         #expect(segments[1].lowerBound > 852)
+        #expect(segments[0].lowerBound >= 1512 * 0.3 - 0.01)
     }
 
-    @Test func noNotchMeansOneStretch() {
-        let segments = MenuBarLayout.walkableSegments(width: 1680, notch: nil)
-        #expect(segments == [MenuBarLayout.edgeMargin...(1680 - MenuBarLayout.edgeMargin)])
+    @Test func keepsClearOfStatusIcons() {
+        let segments = MenuBarLayout.walkableSegments(width: 1680, notch: nil, statusItemsMinX: 1000)
+        #expect(segments.last!.upperBound <= 1000 - 16)
+        let crowded = MenuBarLayout.walkableSegments(width: 1680, notch: nil, statusItemsMinX: 520)
+        #expect(!crowded.isEmpty)
+        #expect(crowded.last!.upperBound <= 520 - 16)
     }
 
     @Test func bubbleStaysOnScreenUnderTheBar() {
@@ -55,7 +66,7 @@ import Testing
 }
 
 @Suite struct WanderPlannerTests {
-    let planner = WanderPlanner(segments: [1...60, 80...120], minimumStep: 3, maximumStep: 40, logoX: 2)
+    let planner = WanderPlanner(segments: [1...60, 80...120], minimumStep: 3, maximumStep: 40)
 
     @Test func targetsStayOnTheSameStretch() {
         var g = SeededGenerator(state: 7)
@@ -93,6 +104,6 @@ import Testing
             kinds.insert(String(describing: a).components(separatedBy: "(").first ?? "")
             previous = a
         }
-        #expect(kinds.count >= 9, "only saw \(kinds)")
+        #expect(kinds.count >= 10, "only saw \(kinds)")
     }
 }

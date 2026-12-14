@@ -1,6 +1,15 @@
 # Development log
 
-## Latest change (2026-12-14): Bimo moves into the menu bar
+## Latest change (2026-12-14): bigger Bimo, middle of the bar
+
+- As tall as fits in the menu bar (about 27 pt on a 30 pt bar), with a bigger face and eyes.
+- Plays only in the middle 40% of the bar, stopping before the status icons.
+- New activity: kicks a glowing ball and chases it. Apple-logo visits removed (the logo is outside his area now).
+- Cursor on him: he stops, looks up, waves and says hi (no more running away).
+- Verified: walking in the middle, screenshots; 59 tests pass; about 5 to 6% CPU.
+- Not yet verified by hand: the hover greeting.
+
+## Earlier (2026-12-14): Bimo moves into the menu bar
 
 Hanging below the menu bar covered window close buttons, so Bimo now lives inside the menu bar.
 
@@ -21,7 +30,7 @@ Phase 5: Distribution (prepared). All five roadmap phases have a working first v
 ## Build status
 
 - Debug and Release builds: passing, 0 compiler warnings (Xcode 27.2, Swift 6 language mode)
-- Unit tests: 58 passing in 11 suites (Swift Testing)
+- Unit tests: 59 passing in 11 suites (Swift Testing)
 - Tested on: Apple Silicon, macOS 27
 - Measured: about 5% CPU and about 73 MB memory when idle; about 3% while napping
 

@@ -41,9 +41,9 @@ There are no third-party dependencies.
 
 - `BuddyPanel` is a borderless, non-activating `NSPanel` one level above the menu bar. It covers exactly the menu bar strip of the main screen and nothing below it, so window controls are never hidden.
 - It always ignores mouse events. Every click goes to the menu bar or app underneath.
-- The camera is orthographic, framed so scene (0, 0) is the window's bottom-left and 1 unit = `pointsPerUnit` points. Bimo is 1.72 units tall, about 22 pt at size 1.0, and is never taller than the menu bar.
-- `WanderPlanner` picks idle activities and walk targets on the walkable stretches (two stretches when the screen has a notch).
-- The window polls the cursor about 12 times a second. Near Bimo, his eyes follow it. If it touches him, he runs a few steps away so the menu item under him is free.
+- The camera is orthographic, framed so scene (0, 0) is the window's bottom-left and 1 unit = `pointsPerUnit` points. Bimo is 1.72 units tall, about 27 pt at size 1.0 on a 30 pt menu bar, and is never taller than the menu bar.
+- `WanderPlanner` picks idle activities and walk targets on the walkable stretches: the middle 40% of the bar, cut short before the status icons (found from window positions only), split in two around a notch.
+- The window polls the cursor about 12 times a second. Near Bimo, his eyes follow it. If it rests on him, he stops, looks up and waves until it leaves.
 - The speech bubble is a separate click-through panel just under the menu bar, shown only while Bimo talks. It follows him as he walks.
 - When the menu bar is hidden (for example in full-screen apps), Bimo is not shown.
 

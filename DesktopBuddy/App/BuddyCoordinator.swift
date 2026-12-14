@@ -35,7 +35,7 @@ final class BuddyCoordinator {
         buddyVisible = settings.buddyVisible
 
         timer.onEvent = { [weak self] event in self?.handle(event) }
-        buddy.onDodge = { [weak self] in self?.say(.dodged, chance: 0.3) }
+        buddy.onPetted = { [weak self] in self?.say(.petted, chance: 0.4) }
         appSwitches.onSwitch = { [weak self] in self?.appSwitched() }
         sounds.isMuted = { [weak self] in self?.settings.quietHours.contains(.now) ?? false }
     }

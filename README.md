@@ -4,8 +4,8 @@
 
 Bimo is a tiny round 3D robot who lives in your Mac's menu bar.
 
-He walks and runs along it, hops, dances, sits, waves, and boops the Apple logo for sparkles.
-He is only about 22 pt tall, so he never covers your windows.
+He plays in the middle of the bar: walks, runs, hops, dances, sits, waves and kicks a glowing ball.
+He is as tall as the menu bar (about 28 pt) and never covers your windows.
 He cheers you on during focus sessions, celebrates finished tasks, and reminds you to take breaks.
 
 ![Bimo in four colors](docs/bimo-colors.png)
@@ -15,9 +15,9 @@ He cheers you on during focus sessions, celebrates finished tasks, and reminds y
 **Living in the menu bar**
 - A tiny glossy "gumdrop" robot with a glass face and glowing LED eyes, in real 3D (SceneKit)
 - Stays inside the menu bar strip, so window buttons and app content are never covered
-- Wanders the whole bar: walks, runs, hops, spins, dances, sits, stretches, waves, visits the Apple logo
+- Plays in the middle of the bar, away from app menus and status icons: walks, runs, hops, spins, dances, sits, stretches, waves, kicks a ball
 - Never blocks a click. Every click passes through him.
-- Move your cursor onto him and he scoots out of the way, so the menu item underneath is free
+- Rest your cursor on him and he stops, looks up, waves and says hi
 - His eyes follow your cursor when it is nearby
 - Speech bubbles appear briefly just under the menu bar, and let clicks through too
 - Avoids the camera notch on MacBooks that have one

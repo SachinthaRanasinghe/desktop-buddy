@@ -69,7 +69,7 @@ final class RobotRig {
     static let bodyCenterY: CGFloat = -0.84
     static let shoulder = CGPoint(x: 0.47, y: -0.6)   // relative to the torso origin; mirrored for the left arm
     static let armLength: CGFloat = 0.5
-    static let eyeScale: CGFloat = 1.25
+    static let eyeScale: CGFloat = 1.55
     /// Torso height that puts Bimo's feet on the ground.
     static let standTorsoY: CGFloat = 1.66
     /// Total height from feet to antenna tip, in scene units.
@@ -202,7 +202,7 @@ final class RobotRig {
         let face = SCNNode(geometry: SCNSphere(radius: 1))
         (face.geometry as? SCNSphere)?.segmentCount = 64
         face.geometry?.materials = [RobotMaterials.visorGlass()]
-        face.scale = SCNVector3(0.52, 0.38, 0.3)
+        face.scale = SCNVector3(0.58, 0.43, 0.3)
         face.position = SCNVector3(0, 0.08, 0.36)
         headLook.addChildNode(face)
 
@@ -213,7 +213,7 @@ final class RobotRig {
         let glintMaterial = RobotMaterials.glow(.white, intensity: 0.4)
         glintMaterial.transparency = 0.5
         glint.geometry?.materials = [glintMaterial]
-        glint.scale = SCNVector3(0.8, 0.55, 1)
+        glint.scale = SCNVector3(0.9, 0.62, 1)
         glint.position = SCNVector3(0, 0.08, 0.655)
         headLook.addChildNode(glint)
 
@@ -240,7 +240,7 @@ final class RobotRig {
         eyesLook.position = SCNVector3(0, 0.1, 0.66)
         headLook.addChildNode(eyesLook)
         for (eye, side) in [(leftEye, CGFloat(-1)), (rightEye, 1)] {
-            eye.position = SCNVector3(0.19 * side, 0, 0)
+            eye.position = SCNVector3(0.21 * side, 0, 0)
             eye.eulerAngles.y = 0.25 * side
             eye.geometry = eyeGeometry(.open)
             eyesLook.addChildNode(eye)

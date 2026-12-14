@@ -11,11 +11,11 @@ enum WanderActivity: Equatable, Sendable {
     case dance
     case sit(seconds: Double)
     case stretch
-    case visitLogo
+    case kickBall(to: CGFloat)
 
     var isMove: Bool {
         switch self {
-        case .walk, .run, .visitLogo: true
+        case .walk, .run, .kickBall: true
         default: false
         }
     }
@@ -29,8 +29,6 @@ struct WanderPlanner {
     var minimumStep: CGFloat = 3
     /// Longest single walk, in scene units.
     var maximumStep: CGFloat = 40
-    /// Logo position in scene units, or nil if it is not on a reachable segment.
-    var logoX: CGFloat?
 
     func segment(containing x: CGFloat) -> ClosedRange<CGFloat>? {
         segments.first { $0.contains(x) } ?? segments.min { distance(x, $0) < distance(x, $1) }
@@ -55,8 +53,8 @@ struct WanderPlanner {
             (.dance, 6),
             (.sit(seconds: Double.random(in: 5...10, using: &g)), 7),
             (.stretch, 5),
+            (.kickBall(to: target(from: x, using: &g)), 7),
         ]
-        if logoX != nil { options.append((.visitLogo, 5)) }
         if let previous, !previous.isMove {
             options = options.map { $0.0.isMove ? ($0.0, $0.1 * 2) : $0 }
         }

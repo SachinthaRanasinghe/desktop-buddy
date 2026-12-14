@@ -2,7 +2,7 @@ import AppKit
 import SceneKit
 
 /// Drives Bimo on the menu bar: walking and running along it, playing, and acting out each
-/// `BuddyState`. Clicks never land on Bimo; instead he scoots out of the cursor's way.
+/// `BuddyState`. Clicks never land on Bimo. When the cursor rests on him he stops and says hi.
 ///
 /// Motion is SceneKit actions. Choices (what to do next, when to blink) come from timers at
 /// irregular intervals, and from `WanderPlanner`, so he never repeats a fixed loop.
@@ -32,7 +32,7 @@ final class RobotAnimator {
     private var stateTimers: [Timer] = []
     private var blinkTimer: Timer?
     private var gazeFollowUntil = Date.distantPast
-    private var lastDodge = Date.distantPast
+    private(set) var isHovered = false
     private var isPaused = false
     private var token = 0                      // invalidates stale activity completions
     private var previousActivity: WanderActivity?
@@ -74,32 +74,43 @@ final class RobotAnimator {
         look(at: point, duration: 0.2)
     }
 
-    /// The cursor touched Bimo: he scoots out of the way so the menu underneath is free.
-    /// Returns true if he dodged.
-    @discardableResult
-    func dodge(awayFrom cursorX: CGFloat) -> Bool {
-        guard !isPaused, Date().timeIntervalSince(lastDodge) > 1.0 else { return false }
-        lastDodge = .now
-        let x = rig.root.position.x
-        let away: CGFloat = x >= cursorX ? 1 : -1
-        let step = CGFloat.random(in: 4...7)
-        var target = planner.clamp(x + away * step)
-        // Cornered at an edge: dash past the cursor to the other side instead.
-        if abs(target - x) < 2 { target = planner.clamp(x - away * step) }
+    /// The cursor is resting on Bimo: he stops whatever he is doing, looks up and says hi.
+    func hoverBegan() {
+        guard !isHovered, !isPaused else { return }
+        isHovered = true
+        if state == .sleeping {
+            flash(.surprised, for: 0.6)
+            return
+        }
+        guard state == .idle else {
+            flash(.happy, for: 1.2)
+            return
+        }
         cancelActivity()
-        standUpQuickly()
-        flash(.surprised, for: 0.9)
-        guard animationsEnabled else {
-            rig.root.position.x = target
-            return true
+        returnToRest(duration: 0.2, keepMug: false)
+        breathe(depth: 1.02, period: 3)
+        look(at: CGPoint(x: 0, y: 0.8), duration: 0.2)
+        setExpression(.happy)
+        expressionRestore?.invalidate()
+        rig.blush.runAction(.fadeIn(duration: 0.2), forKey: "blush")
+        hop(height: 0.18)
+        after(0.35) { [weak self] in
+            guard let self, self.isHovered else { return }
+            self.wave(times: 2, keepFace: true)
         }
-        let resume = state
-        move(to: target, speed: runSpeed, running: true) { [weak self] in
-            guard let self, self.state == resume else { return }
-            self.flash(.happy, for: 0.8)
-            self.enter(resume, force: true, travel: false)
+        // Little happy bounces while the cursor stays.
+        repeatEvery(1.6, initialDelay: 1.8) { [weak self] in
+            guard let self, self.isHovered else { return }
+            if Bool.random() { self.hop(height: 0.12) } else { self.flash(.love, for: 0.9) }
         }
-        return true
+    }
+
+    /// The cursor moved off Bimo: back to what he was doing.
+    func hoverEnded() {
+        guard isHovered else { return }
+        isHovered = false
+        guard state == .idle, !isPaused else { return }
+        enter(.idle, force: true)
     }
 
     func pause() {
@@ -145,6 +156,7 @@ final class RobotAnimator {
 
         switch newState {
         case .idle:
+            if isHovered { isHovered = false; hoverBegan(); return }
             breathe(depth: 1.02, period: 3)
             pulseAntenna()
             scheduleNextActivity(after: 0.6...1.5)
@@ -208,7 +220,7 @@ final class RobotAnimator {
     private func scheduleNextActivity(after range: ClosedRange<TimeInterval>) {
         let current = token
         let timer = after(TimeInterval.random(in: range)) { [weak self] in
-            guard let self, self.token == current, self.state == .idle, !self.isPaused else { return }
+            guard let self, self.token == current, self.state == .idle, !self.isPaused, !self.isHovered else { return }
             let activity = self.planner.next(from: self.rig.root.position.x, previous: self.previousActivity,
                                              using: &self.rng)
             self.previousActivity = activity
@@ -233,7 +245,7 @@ final class RobotAnimator {
         case .dance: dance(then: done)
         case .sit(let seconds): sitAWhile(seconds, then: done)
         case .stretch: stretch(); finish(after: 1.9, done)
-        case .visitLogo: visitLogo(then: done)
+        case .kickBall(let x): kickBall(to: x, then: done)
         }
     }
 
@@ -320,10 +332,12 @@ final class RobotAnimator {
         }
     }
 
-    private func wave(times: Int) {
+    private func wave(times: Int, keepFace: Bool = false) {
         guard animationsEnabled else { return }
-        look(at: CGPoint(x: 0, y: -0.3), duration: 0.2)
-        flash(.happy, for: 1.4)
+        if !keepFace {
+            look(at: CGPoint(x: 0, y: -0.3), duration: 0.2)
+            flash(.happy, for: 1.4)
+        }
         var steps: [SCNAction] = [ease(.rotateTo(x: 0, y: 0, z: -0.7, duration: 0.2))]
         for _ in 0..<times {
             steps.append(ease(.rotateTo(x: 0, y: 0, z: -0.3, duration: 0.15)))
@@ -379,31 +393,57 @@ final class RobotAnimator {
                                        ease(.scale(to: 1, duration: 0.45))]), forKey: Self.stateKey)
     }
 
-    /// Walk over to the Apple logo and give it a boop.
-    private func visitLogo(then done: @escaping @MainActor () -> Void) {
-        guard let logo = planner.logoX else { done(); return }
-        let spot = planner.clamp(logo + 1.4)
-        move(to: spot, speed: walkSpeed * 1.3, running: false) { [weak self] in
-            guard let self else { return }
-            self.look(at: CGPoint(x: -0.9, y: 0.4), duration: 0.25)
-            self.rig.leftArm.runAction(.sequence([
-                ease(.rotateTo(x: 0, y: 0, z: 1.0, duration: 0.2)), ease(.rotateTo(x: 0, y: 0, z: 0.6, duration: 0.15)),
-                ease(.rotateTo(x: 0, y: 0, z: 1.0, duration: 0.15)), .wait(duration: 0.2),
-                ease(.rotateTo(x: 0, y: 0, z: -self.rest, duration: 0.3)),
-            ]), forKey: Self.stateKey)
-            for delay in [0.2, 0.5] {
-                self.after(delay) { [weak self] in
-                    guard let self else { return }
-                    SceneEffects.sparkle(in: self.rig.effects, at: SCNVector3(logo, self.groundY + 1.1, 0.5),
-                                         color: self.rig.palette.accent, size: self.effectSize * 0.6)
-                }
-            }
-            self.after(0.6) { [weak self] in self?.flash(.happy, for: 1.0) }
-            self.finish(after: 1.3) { [weak self] in
-                self?.look(at: .zero, duration: 0.3)
-                done()
-            }
+    /// Kick a little glowing ball along the bar and chase it.
+    private func kickBall(to target: CGFloat, then done: @escaping @MainActor () -> Void) {
+        let x = rig.root.position.x
+        let direction: CGFloat = target >= x ? 1 : -1
+        let radius: CGFloat = 0.2
+        let ball = SCNNode(geometry: SCNSphere(radius: radius))
+        ball.geometry?.materials = [RobotMaterials.glow(rig.palette.accent, intensity: 1.2)]
+        ball.position = SCNVector3(x + direction * 0.75, groundY + radius, 0.4)
+        ball.opacity = 0
+        rig.effects.addChildNode(ball)
+        ball.runAction(.fadeIn(duration: 0.2))
+
+        // Wind up and kick.
+        rig.root.runAction(ease(.rotateTo(x: 0, y: 0.95 * direction, z: 0, duration: 0.15)), forKey: Self.stateKey)
+        look(at: CGPoint(x: direction, y: -0.3), duration: 0.2)
+        let kickLeg = direction > 0 ? rig.rightLeg : rig.leftLeg
+        kickLeg.runAction(.sequence([.wait(duration: 0.25), ease(.rotateTo(x: 0.5, y: 0, z: 0, duration: 0.12)),
+                                     ease(.rotateTo(x: -0.9, y: 0, z: 0, duration: 0.08)),
+                                     ease(.rotateTo(x: 0, y: 0, z: 0, duration: 0.2))]), forKey: Self.stateKey)
+
+        // The ball bounces along, then Bimo chases it.
+        let distance = abs(target - ball.position.x)
+        let travel = 0.9 + Double(distance) * 0.06
+        let bounces = 3
+        var hops: [SCNAction] = []
+        for i in 0..<bounces {
+            let h = 0.5 / CGFloat(i + 1)
+            let d = travel / Double(bounces) / 2
+            hops.append(ease(.moveBy(x: 0, y: h, z: 0, duration: d), mode: .easeOut))
+            hops.append(ease(.moveBy(x: 0, y: -h, z: 0, duration: d), mode: .easeIn))
         }
+        ball.runAction(.sequence([
+            .wait(duration: 0.45),
+            .group([ease(.moveBy(x: target - ball.position.x, y: 0, z: 0, duration: travel), mode: .easeOut),
+                    .sequence(hops),
+                    .rotateBy(x: 0, y: 0, z: -direction * distance / radius * 0.5, duration: travel)]),
+            .wait(duration: 1.2),
+            .fadeOut(duration: 0.3),
+            .removeFromParentNode(),
+        ]))
+        after(0.45) { [weak self] in self?.flash(.happy, for: 1.2) }
+        let current = token
+        stateTimers.append(after(0.6) { [weak self] in
+            guard let self, self.token == current else { ball.removeFromParentNode(); return }
+            self.move(to: self.planner.clamp(target - direction * 0.9), speed: self.runSpeed * 0.8, running: true) {
+                [weak self] in
+                guard let self else { return }
+                self.hop(height: 0.2)
+                self.finish(after: 0.5, done)
+            }
+        })
     }
 
     // MARK: Other states
