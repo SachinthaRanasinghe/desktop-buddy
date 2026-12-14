@@ -9,9 +9,12 @@ struct BuddyStateMachine {
     private(set) var isAsleep = false
     private(set) var isFocusing = false
     private(set) var isOnBreak = false
+    private(set) var isWorking = false
     private(set) var transient: (state: BuddyState, until: Date)?
 
     var baseState: BuddyState {
+        // An agent task keeps Bimo busy even while the user is away.
+        if isWorking { return .working }
         if isAsleep { return .sleeping }
         if isOnBreak { return .onBreak }
         if isFocusing { return .focused }
@@ -31,6 +34,7 @@ struct BuddyStateMachine {
 
     mutating func setFocusing(_ value: Bool) { isFocusing = value }
     mutating func setOnBreak(_ value: Bool) { isOnBreak = value }
+    mutating func setWorking(_ value: Bool) { isWorking = value }
 
     /// Plays a transient reaction. Ignored while asleep, and ignored if a higher-priority
     /// reaction is still playing. Returns true if the reaction will play.

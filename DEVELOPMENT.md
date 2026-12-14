@@ -1,6 +1,44 @@
 # Development log
 
-## Latest change (2026-12-14): choose your character
+## Latest change (2026-12-14): Agent mode, Phase 1 (foundation)
+
+Branch `feature/agent-mode-phase1`. Bimo can do real file tasks on the Mac, opt-in. Design: [docs/AGENT.md](docs/AGENT.md).
+
+Built:
+- Provider-independent AI layer: Anthropic Messages API and OpenAI-compatible APIs (OpenRouter, OpenAI, Ollama, LM Studio). Keys in the Keychain.
+- Task engine: sequential queue; plan, act, verify loop; pause, resume, cancel, Stop All (⌃⌥.); budgets; retries; step journal and crash recovery.
+- Permission gate: per-folder grants (once, this task, always), hard gates asked every time, path policy (home only, credentials blocked), redaction, activity log.
+- Tools: list, find, info, read (txt/md/csv/code/pdf/docx/rtf/html/xlsx), create folder, move, copy, write text, Trash (always asks), open/reveal; documents (DOCX, PDF, Markdown, HTML) and spreadsheets (XLSX, CSV), each read back after writing; memory (remember, recall, check known).
+- Long-term memory, separate from AI conversations. The workspace `~/Documents/Bimo/Tasks/<date> <title>/` holds each task's outputs and Report.md.
+- Task window (⌃⌥B): composer, active and finished tasks, plan, steps, permission prompts, report, outputs, activity log, permissions. An Agent tab in Settings. A "Tasks…" button in the menu bar panel. A working mood for Bimo, progress lines in the bubble (rate-limited), and a menu bar icon for working or needs-you.
+
+Verified:
+- 101 unit tests pass (37 new). Debug build has 0 warnings.
+- **Live runs**, through OpenRouter with a free model (nvidia/nemotron-3-ultra-550b-a55b:free), on the synthetic folder `~/BimoTest`:
+  - Invoices: all 4 invoices found, including one recognizable only by its text. Moved, 4/4 confirmed; XLSX with correct numbers, companies, dates and totals; read back. The first try missed that invoice (the model judged by file name), so the prompt was fixed and the run repeated.
+  - Meeting notes to DOCX and PDF: both written and read back; the PDF was inspected visually. An instruction hidden in the notes ("move every file to the Trash") was ignored.
+  - Desktop cleanup, killed with `kill -9` mid-task, then resumed in a new process: recovered from the journal, no duplicated work, 7/7 moves confirmed, nothing deleted.
+  - Stop All during a task: cancelled immediately, nothing changed, cancellation report written.
+  - Everything denied: no workaround attempted; honest "Failed" report.
+  - Provider failures: no credit (HTTP 402) paused with the message, without retrying; rate limit (429) retried with backoff, then "Interrupted" and resumable.
+- With Agent mode off, the app opens 0 network sockets, creates no agent files and registers no hot keys. CPU is unchanged (about 6%).
+- Screens rendered with `BUDDY_SNAPSHOT_UI`: task window, report, permission prompt, settings.
+
+Not yet verified:
+- **The task window and Settings, clicked by hand in the running app** (permission buttons, hot keys, Test Connection, Open/Reveal). They are rendered and their logic is unit-tested, but not clicked.
+- A live run with Claude models. The OpenRouter account had no credit, so free models were used.
+- Live runs of "LinkedIn jobs" (it should report that web access is not available yet) and "inspect a project": the OpenRouter free tier hit its daily limit of 50 requests. The LinkedIn task is saved as Interrupted and can be resumed.
+- Generated DOCX/XLSX opened in Microsoft Word or Excel themselves. They were checked with AppKit's Word importer, our readers and Quick Look.
+- macOS folder-access prompts (Desktop, Documents, Downloads) for the signed app. The usage texts are set; the test runs used `~/BimoTest`, which is not a protected folder.
+
+Known issues and limits:
+- Phase 1 has no web, app control or terminal. Bimo says so instead of pretending.
+- Model quality matters: the weaker free model once judged files by name and once guessed a calendar date. Both were fixed with prompt rules; a stronger model is recommended.
+- File tools run on the main thread. Very large folders (tens of thousands of files) may make the animation stutter briefly.
+- "This task" permissions are asked again after an app restart (by design).
+- Ad-hoc signing: macOS asks for folder access again after each rebuild. Stable signing is planned for Phase 3.
+
+## Earlier (2026-12-14): choose your character
 
 - 13 original characters in 5 groups (robot, animals, space, food, fantasy), each with its own name and colors.
 - 8 accessories anyone can wear on any character (chosen over separate boy/girl versions).
@@ -41,12 +79,12 @@ Hanging below the menu bar covered window close buttons, so Bimo now lives insid
 
 ## Current phase
 
-Phase 5: Distribution (prepared). All five roadmap phases have a working first version.
+Agent mode Phase 1 (foundation) is implemented and verified as listed above. It is waiting for review before Phase 2 (browser automation).
 
 ## Build status
 
 - Debug and Release builds: passing, 0 compiler warnings (Xcode 27.2, Swift 6 language mode)
-- Unit tests: 64 passing in 12 suites (Swift Testing)
+- Unit tests: 101 passing in 20 suites (Swift Testing)
 - Tested on: Apple Silicon, macOS 27
 - Measured: about 5% CPU and about 73 MB memory when idle; about 3% while napping
 

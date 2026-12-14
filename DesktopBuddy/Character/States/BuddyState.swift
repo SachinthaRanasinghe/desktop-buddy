@@ -9,6 +9,8 @@ enum BuddyState: String, CaseIterable, Sendable {
     case onBreak
     case curious
     case encouraging
+    /// Agent mode: working on a task for the user.
+    case working
 
     /// Short-lived states that play over the base state and then expire.
     var isTransient: Bool {

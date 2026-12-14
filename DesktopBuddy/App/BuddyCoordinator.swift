@@ -92,6 +92,32 @@ final class BuddyCoordinator {
         sounds.play(.focusDone)
     }
 
+    // MARK: Agent mode
+
+    /// Bimo looks busy while an agent task runs.
+    func setAgentWorking(_ working: Bool) {
+        guard stateMachine.isWorking != working else { return }
+        stateMachine.setWorking(working)
+        refreshState()
+    }
+
+    /// Shows an agent progress line in the speech bubble. Ordinary updates respect quiet hours;
+    /// `important` ones (permission needed, task finished) always show.
+    func sayAgentLine(_ text: String, important: Bool) {
+        guard buddy.isVisible, important || !settings.quietHours.contains(.now) else { return }
+        buddy.bubble.say(text)
+    }
+
+    /// A short reaction when an agent task ends.
+    func agentTaskEnded(success: Bool) {
+        if success {
+            react(.celebrating, for: 3.5)
+            sounds.play(.taskDone)
+        } else {
+            react(.curious, for: 2.5)
+        }
+    }
+
     // MARK: Events
 
     private func handle(_ event: FocusTimerEvent) {

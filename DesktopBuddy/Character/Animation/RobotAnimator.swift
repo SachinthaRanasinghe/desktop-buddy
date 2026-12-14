@@ -166,6 +166,7 @@ final class RobotAnimator {
         case .onBreak: runBreak()
         case .curious: runCurious()
         case .encouraging: runEncouraging()
+        case .working: runFocused(travel: false)
         }
     }
 
@@ -178,6 +179,7 @@ final class RobotAnimator {
         case .onBreak: .relaxed
         case .curious: .curious
         case .encouraging: .happy
+        case .working: .determined
         }
     }
 

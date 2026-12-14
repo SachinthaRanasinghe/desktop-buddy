@@ -20,6 +20,7 @@ There are no third-party dependencies.
 | `Settings/` | `SettingsStore` (UserDefaults), settings window, sounds, launch at login |
 | `Persistence/` | Models and the JSON `DataStore` |
 | `UI/` | Shared theme and the menu bar dashboard |
+| `Agent/` | Opt-in Agent mode: AI providers, task engine, permissions, tools, memory, task window. See [AGENT.md](AGENT.md) |
 
 ## How a reaction happens
 

@@ -6,12 +6,15 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private let coordinator: BuddyCoordinator
+    private let agent: AgentController?
+    private var shownIndicator: AgentController.Indicator = .off
     private var tab: DashboardTab = .focus
     private var titleTimer: Timer?
     var openSettings: () -> Void = {}
 
-    init(coordinator: BuddyCoordinator) {
+    init(coordinator: BuddyCoordinator, agent: AgentController? = nil) {
         self.coordinator = coordinator
+        self.agent = agent
         super.init()
         if let button = statusItem.button {
             button.image = Self.icon()
@@ -49,10 +52,14 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     private func openPopover() {
         guard let button = statusItem.button else { return }
-        let view = DashboardView(coordinator: coordinator, initialTab: tab) { [weak self] in
+        let agentAction: (() -> Void)? = agent?.settings.enabled == true ? { [weak self] in
+            self?.popover.performClose(nil)
+            self?.agent?.showWindow(focusComposer: true)
+        } : nil
+        let view = DashboardView(coordinator: coordinator, initialTab: tab, openSettings: { [weak self] in
             self?.popover.performClose(nil)
             self?.openSettings()
-        }
+        }, openAgent: agentAction)
         popover.contentViewController = NSHostingController(rootView: view)
         tab = .focus
         NSApp.activate(ignoringOtherApps: true)
@@ -62,6 +69,20 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     private func updateTitle() {
         guard let button = statusItem.button else { return }
+        // Agent mode: the icon shows when Bimo is working or waiting for you.
+        let indicator = agent?.indicator ?? .off
+        if indicator != shownIndicator {
+            shownIndicator = indicator
+            let symbol = switch indicator {
+            case .working: "gearshape.2"
+            case .needsYou: "hand.raised.fill"
+            default: "face.smiling"
+            }
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Desktop Buddy") ?? NSImage()
+            image.isTemplate = true
+            button.image = image
+            button.toolTip = indicator == .needsYou ? "Bimo needs your OK" : indicator == .working ? "Bimo is working on a task" : "Desktop Buddy"
+        }
         let timer = coordinator.timer
         let title = timer.status == .idle ? "" : " " + timer.remaining.clockText
         if button.title != title {

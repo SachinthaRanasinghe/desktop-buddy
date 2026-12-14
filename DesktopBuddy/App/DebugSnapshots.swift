@@ -15,7 +15,67 @@ enum DebugSnapshots {
         }
         let settings = SettingsView(coordinator: coordinator).background(Color(nsColor: .windowBackgroundColor))
         write(settings, size: CGSize(width: 500, height: 500), to: url.appendingPathComponent("settings.png"))
+        writeAgent(coordinator: coordinator, to: url)
         return true
+    }
+
+    /// Agent window with sample tasks (a finished one with a report, a waiting one with a permission question).
+    private static func writeAgent(coordinator: BuddyCoordinator, to url: URL) {
+        let state = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("bimo-snapshot-\(UUID().uuidString)")
+        let paths = PathPolicy()
+        let workspace = AgentWorkspace(root: state.appendingPathComponent("workspace"))
+        let store = TaskStore(root: state.appendingPathComponent("tasks"))
+        let folder = paths.home.appendingPathComponent("Documents/Bimo/Tasks/2026-12-14 1030 Organize invoices")
+        var done = AgentTask(request: "Find the PDF invoices in Downloads, put them in an Invoices folder and list them in a spreadsheet.",
+                             title: "Find the PDF invoices in Downloads", createdAt: .now.addingTimeInterval(-900), updatedAt: .now.addingTimeInterval(-600),
+                             status: .completed, outputFolder: folder.path, budget: TaskBudget(maxToolCalls: 80, maxTokens: 1_500_000))
+        done.understanding = "Move every PDF invoice from ~/Downloads into ~/Downloads/Invoices and create a spreadsheet listing file names and dates."
+        done.plan = ["Find PDF files in Downloads", "Create the Invoices folder", "Move the invoices", "Create the spreadsheet", "Check and report"]
+            .map { PlanItem(text: $0, state: .done) }
+        let xlsx = folder.appendingPathComponent("Invoices.xlsx").path
+        done.outputs = [TaskOutput(path: xlsx, kind: .spreadsheet, verified: true, verification: "Opened and read back: 1 sheet, 7 rows including headers.", createdAt: .now),
+                        TaskOutput(path: folder.appendingPathComponent("Report.md").path, kind: .report, verified: true, verification: "Report written and read back", createdAt: .now)]
+        done.steps = [TaskStep(toolCallID: "1", tool: "find_files", summary: "Search ~/Downloads for .pdf files", input: [:], mutating: false, state: .succeeded, startedAt: .now),
+                      TaskStep(toolCallID: "2", tool: "move_items", summary: "Move 6 items", input: [:], mutating: true, state: .succeeded, startedAt: .now, verification: "6/6 moves confirmed on disk"),
+                      TaskStep(toolCallID: "3", tool: "create_spreadsheet", summary: "Create spreadsheet Invoices.xlsx", input: [:], mutating: true, state: .succeeded, startedAt: .now, verification: "Opened and read back: 1 sheet, 7 rows including headers.")]
+        done.toolCallCount = 7
+        done.usage = AIUsage(inputTokens: 41_200, outputTokens: 3_100)
+        done.report = TaskReport(outcome: .completed, requested: done.request, understood: done.understanding!,
+                                 summary: "Found 6 PDF invoices in Downloads, moved them into a new Invoices folder and listed them with their dates in Invoices.xlsx. Two other PDFs (a manual and a boarding pass) were not invoices and were left in place.",
+                                 stepsCompleted: done.steps.map(\.summary), appsUsed: [], websites: [], filesCreated: [xlsx], filesModified: [],
+                                 decisions: ["Left manual.pdf and boarding-pass.pdf in Downloads because they are not invoices."],
+                                 successes: ["Move 6 items — 6/6 moves confirmed on disk", "Create spreadsheet Invoices.xlsx — read back"], failures: [], incomplete: [],
+                                 verification: [], outputs: done.outputs, nextSteps: [], needsUserInput: false, engineNotes: [], generatedAt: .now)
+        var waiting = AgentTask(request: "Clean up my desktop and organize my files.", title: "Clean up my desktop and organize my files",
+                                createdAt: .now.addingTimeInterval(-60), updatedAt: .now, status: .waitingForPermission,
+                                outputFolder: folder.path, budget: TaskBudget(maxToolCalls: 80, maxTokens: 1_500_000))
+        waiting.understanding = "Sort the loose files on the Desktop into folders by type without deleting anything."
+        waiting.plan = [PlanItem(text: "Look at what is on the Desktop", state: .done), PlanItem(text: "Group files by type", state: .active),
+                        PlanItem(text: "Move them into folders"), PlanItem(text: "Check and report")]
+        store.save(done); store.save(waiting)
+        let gate = PermissionGate(grants: PermissionGrantStore(fileURL: nil, builtIn: [
+            PermissionGrant(category: .fileWrite, scope: paths.home.appendingPathComponent("Documents/Bimo").path, duration: .always, grantedAt: .now)]))
+        let engine = AgentEngine(store: store, gate: gate, log: ActivityLog(fileURL: nil), memory: AgentMemory(fileURL: nil),
+                                 workspace: workspace, paths: paths, makeProvider: { throw AIError.notConfigured("snapshot") },
+                                 currentBudget: { TaskBudget(maxToolCalls: 80, maxTokens: 1) })
+        engine.log.add(.task, "New task: Clean up my desktop", task: waiting.id)
+        engine.log.add(.permission, "Asked: Move 14 item(s) into ~/Desktop/Screenshots, ~/Desktop/Documents", task: waiting.id)
+        let desktop = paths.home.appendingPathComponent("Desktop").path
+        Task { _ = await gate.authorize([PermissionRequest(category: .fileWrite, scope: desktop, action: "Move 14 item(s) into ~/Desktop/Screenshots, ~/Desktop/Documents")],
+                                        taskID: waiting.id, taskTitle: waiting.title) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        let agent = AgentController(coordinator: nil)
+        let view = AgentView(controller: agent, engine: engine, focus: ComposerFocus()).background(Color(nsColor: .windowBackgroundColor))
+        write(view, size: CGSize(width: 1000, height: 760), to: url.appendingPathComponent("agent-tasks.png"))
+        let report = AgentView(controller: agent, engine: engine, focus: ComposerFocus(), initialSelection: done.id).background(Color(nsColor: .windowBackgroundColor))
+        write(report, size: CGSize(width: 1000, height: 1100), to: url.appendingPathComponent("agent-report.png"))
+        for tab in [AgentTab.outputs, .activity, .permissions] {
+            let other = AgentView(controller: agent, engine: engine, focus: ComposerFocus(), tab: tab).background(Color(nsColor: .windowBackgroundColor))
+            write(other, size: CGSize(width: 1000, height: 600), to: url.appendingPathComponent("agent-\(tab.rawValue).png"))
+        }
+        let settings = SettingsView(coordinator: coordinator, agent: agent, section: .agent).background(Color(nsColor: .windowBackgroundColor))
+        write(settings, size: CGSize(width: 520, height: 600), to: url.appendingPathComponent("agent-settings.png"))
+        gate.denyAll(taskID: waiting.id)
     }
 
     private static func write<V: View>(_ view: V, size: CGSize, to url: URL) {

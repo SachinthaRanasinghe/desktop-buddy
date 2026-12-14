@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     let coordinator: BuddyCoordinator
+    let agent: AgentController?
     @Bindable var settings: SettingsStore
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var loginMessage = LoginItem.statusText
@@ -9,13 +10,15 @@ struct SettingsView: View {
     @State private var section: SettingsSection = .companion
 
     enum SettingsSection: String, CaseIterable, Identifiable {
-        case companion = "Companion", behavior = "Behavior", focus = "Focus", privacy = "Privacy"
+        case companion = "Companion", behavior = "Behavior", focus = "Focus", privacy = "Privacy", agent = "Agent"
         var id: String { rawValue }
     }
 
-    init(coordinator: BuddyCoordinator) {
+    init(coordinator: BuddyCoordinator, agent: AgentController? = nil, section: SettingsSection = .companion) {
         self.coordinator = coordinator
+        self.agent = agent
         self.settings = coordinator.settings
+        _section = State(initialValue: section)
     }
 
     var body: some View {
@@ -25,7 +28,7 @@ struct SettingsView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 380)
+            .frame(width: 440)
             .padding(.top, 14)
             .padding(.bottom, 4)
 
@@ -34,6 +37,8 @@ struct SettingsView: View {
             case .behavior: behaviour
             case .focus: focus
             case .privacy: privacy
+            case .agent:
+                if let agent { AgentSettingsView(controller: agent) } else { privacy }
             }
         }
         .frame(width: 520, height: 600)
@@ -198,14 +203,24 @@ struct SettingsView: View {
 final class SettingsWindowController {
     private var window: NSWindow?
     private let coordinator: BuddyCoordinator
+    private let agent: AgentController?
+    private var pendingSection: SettingsView.SettingsSection?
 
-    init(coordinator: BuddyCoordinator) {
+    init(coordinator: BuddyCoordinator, agent: AgentController? = nil) {
         self.coordinator = coordinator
+        self.agent = agent
     }
 
-    func show() {
+    func show(section: SettingsView.SettingsSection? = nil) {
+        if let section {
+            window?.close()
+            window = nil
+            pendingSection = section
+        }
         if window == nil {
-            let hosting = NSHostingController(rootView: SettingsView(coordinator: coordinator))
+            let hosting = NSHostingController(rootView: SettingsView(coordinator: coordinator, agent: agent,
+                                                                     section: pendingSection ?? .companion))
+            pendingSection = nil
             let window = NSWindow(contentViewController: hosting)
             window.title = "Desktop Buddy Settings"
             window.styleMask = [.titled, .closable, .miniaturizable]

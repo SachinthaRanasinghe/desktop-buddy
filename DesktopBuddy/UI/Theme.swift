@@ -59,6 +59,7 @@ extension BuddyState {
         case .onBreak: "On a coffee break"
         case .curious: "Curious"
         case .encouraging: "Cheering you on"
+        case .working: "Working on a task"
         }
     }
 }

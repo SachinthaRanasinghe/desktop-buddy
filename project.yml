@@ -29,6 +29,9 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Desktop Buddy
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSHumanReadableCopyright: "MIT License"
+        INFOPLIST_KEY_NSDesktopFolderUsageDescription: "In Agent mode, Bimo works on files on your Desktop only for tasks you give and approve."
+        INFOPLIST_KEY_NSDocumentsFolderUsageDescription: "In Agent mode, Bimo saves the documents and reports it makes in Documents/Bimo, and works on other documents only for tasks you approve."
+        INFOPLIST_KEY_NSDownloadsFolderUsageDescription: "In Agent mode, Bimo works on files in Downloads only for tasks you give and approve."
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "-"

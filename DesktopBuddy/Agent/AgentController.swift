@@ -1,0 +1,184 @@
+import AppKit
+import Carbon.HIToolbox
+import Observation
+
+/// Connects Agent mode to the rest of the app. With Agent mode off it holds only the settings:
+/// no engine, no files, no network, no hot keys.
+@Observable
+final class AgentController {
+    let settings: AgentSettings
+    private(set) var engine: AgentEngine?
+    /// Last provider problem, shown in the task window.
+    private(set) var setupProblem: String?
+
+    @ObservationIgnored private weak var coordinator: BuddyCoordinator?
+    @ObservationIgnored private var window: AgentWindowController?
+    @ObservationIgnored private var lastSpoken = Date.distantPast
+    @ObservationIgnored var openSettings: () -> Void = {}
+
+    init(settings: AgentSettings = AgentSettings(), coordinator: BuddyCoordinator?) {
+        self.settings = settings
+        self.coordinator = coordinator
+    }
+
+    static var supportFolder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("DesktopBuddy/Agent", isDirectory: true)
+    }
+
+    // MARK: Lifecycle
+
+    func start() {
+        if settings.enabled { activate() }
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        settings.enabled = enabled
+        if enabled { activate() } else { deactivate() }
+    }
+
+    private func activate() {
+        if engine == nil {
+            let support = Self.supportFolder
+            let paths = PathPolicy()
+            let workspace = AgentWorkspace(root: AgentWorkspace.defaultRoot(home: paths.home))
+            try? FileManager.default.createDirectory(at: workspace.tasksFolder, withIntermediateDirectories: true)
+            let builtIn = [
+                PermissionGrant(category: .fileRead, scope: workspace.root.path, duration: .always, grantedAt: .now),
+                PermissionGrant(category: .fileWrite, scope: workspace.root.path, duration: .always, grantedAt: .now),
+            ]
+            let grants = PermissionGrantStore(fileURL: support.appendingPathComponent("permissions.json"), builtIn: builtIn)
+            let engine = AgentEngine(store: TaskStore(root: support.appendingPathComponent("tasks", isDirectory: true)),
+                                     gate: PermissionGate(grants: grants),
+                                     log: ActivityLog(fileURL: support.appendingPathComponent("activity.jsonl")),
+                                     memory: AgentMemory(fileURL: support.appendingPathComponent("memory.json")),
+                                     workspace: workspace, paths: paths,
+                                     makeProvider: { [weak self] in
+                                         guard let self else { throw AIError.notConfigured("Agent mode is off") }
+                                         return try self.makeProvider()
+                                     },
+                                     currentBudget: { [weak self] in self?.settings.budget ?? TaskBudget(maxToolCalls: 80, maxTokens: 1_500_000) })
+            engine.onEvent = { [weak self] event in self?.handle(event) }
+            self.engine = engine
+            engine.log.add(.system, "Agent mode turned on")
+            let interrupted = engine.tasks.filter { $0.status == .interrupted }.count
+            if interrupted > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                    self?.coordinator?.sayAgentLine("\(interrupted) task\(interrupted == 1 ? " was" : "s were") interrupted. Open my task list to resume.", important: true)
+                }
+            }
+        }
+        registerHotKeys()
+    }
+
+    private func deactivate() {
+        if let engine {
+            engine.stopAll()
+            engine.log.add(.system, "Agent mode turned off")
+        }
+        HotKeyCenter.shared.unregisterAll()
+        window?.close()
+        coordinator?.setAgentWorking(false)
+    }
+
+    private func makeProvider() throws -> AIProvider {
+        do {
+            let provider = try settings.makeProvider()
+            setupProblem = nil
+            return provider
+        } catch {
+            setupProblem = error.localizedDescription
+            throw error
+        }
+    }
+
+    // MARK: Hot keys
+
+    private func registerHotKeys() {
+        HotKeyCenter.shared.register(id: 1, keyCode: kVK_ANSI_B) { [weak self] in self?.showWindow(focusComposer: true) }
+        HotKeyCenter.shared.register(id: 2, keyCode: kVK_ANSI_Period) { [weak self] in self?.stopAll() }
+    }
+
+    // MARK: Actions
+
+    func showWindow(focusComposer: Bool = false) {
+        guard settings.enabled, let engine else { openSettings(); return }
+        if window == nil { window = AgentWindowController(controller: self, engine: engine) }
+        window?.show(focusComposer: focusComposer)
+    }
+
+    func stopAll() {
+        guard let engine else { return }
+        let wasBusy = engine.isBusy
+        engine.stopAll()
+        if wasBusy { coordinator?.sayAgentLine("Okay, I stopped.", important: true) }
+    }
+
+    @discardableResult
+    func submit(_ request: String) -> String? {
+        guard let engine else { return "Agent mode is off." }
+        do {
+            let task = try engine.submit(request)
+            if engine.runningID != task.id {
+                coordinator?.sayAgentLine("Got it! I'll start on that after my current task.", important: false)
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Menu bar icon state.
+    var indicator: Indicator {
+        guard settings.enabled, let engine else { return .off }
+        if !engine.gate.pending.isEmpty { return .needsYou }
+        return engine.isBusy ? .working : .idle
+    }
+
+    enum Indicator { case off, idle, working, needsYou }
+
+    // MARK: Bimo's side
+
+    private func handle(_ event: AgentEvent) {
+        guard let coordinator else { return }
+        switch event {
+        case .started(let task):
+            coordinator.setAgentWorking(true)
+            speak("On it: \(task.title.lowercased())", important: false, force: true)
+        case .progress(_, let message, let speak):
+            if speak && settings.speakProgress { self.speak(message, important: false) }
+        case .needsPermission:
+            coordinator.sayAgentLine("I need your OK before I continue. It's in my task list.", important: true)
+            NSSound.beep()
+        case .finished(let task):
+            coordinator.setAgentWorking(engine?.isBusy == true && engine?.runningID != task.id)
+            coordinator.agentTaskEnded(success: task.status == .completed)
+            let line = switch task.status {
+            case .completed: "Done! \(task.title) is finished. The report is in my task list."
+            case .partial: "I finished part of \(task.title.lowercased()). Have a look at the report."
+            default: "I couldn't finish \(task.title.lowercased()). The report says why."
+            }
+            coordinator.sayAgentLine(line, important: true)
+        case .stopped(let task):
+            coordinator.setAgentWorking(false)
+            if task.status == .paused, let detail = task.statusDetail, detail.contains("not set up") || detail.contains("limit") {
+                coordinator.sayAgentLine("I had to pause: \(detail)", important: true)
+            } else if task.status == .interrupted {
+                coordinator.sayAgentLine("I lost my connection, so I paused. You can resume from my task list.", important: true)
+            }
+        }
+        // Sequential queue: the next task may already be starting.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let engine = self.engine else { return }
+            self.coordinator?.setAgentWorking(engine.isBusy)
+        }
+    }
+
+    /// Progress lines are rate-limited so Bimo is useful, not noisy.
+    private func speak(_ text: String, important: Bool, force: Bool = false) {
+        guard settings.speakProgress || important else { return }
+        guard force || Date().timeIntervalSince(lastSpoken) > 45 else { return }
+        lastSpoken = .now
+        coordinator?.sayAgentLine(text, important: important)
+    }
+}

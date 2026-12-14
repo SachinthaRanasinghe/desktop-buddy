@@ -4,6 +4,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: BuddyCoordinator?
     private var statusBar: StatusBarController?
     private var settingsWindow: SettingsWindowController?
+    private var agent: AgentController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // When hosting unit tests, don't start the companion.
@@ -12,10 +13,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let coordinator = BuddyCoordinator(settings: SettingsStore(),
                                            store: DataStore(fileURL: DataStore.defaultFileURL()))
-        let settingsWindow = SettingsWindowController(coordinator: coordinator)
-        let statusBar = StatusBarController(coordinator: coordinator)
+        #if DEBUG
+        if AgentCommandLine.runIfRequested() { return }
+        #endif
+        let agent = AgentController(coordinator: coordinator)
+        let settingsWindow = SettingsWindowController(coordinator: coordinator, agent: agent)
+        let statusBar = StatusBarController(coordinator: coordinator, agent: agent)
 
         statusBar.openSettings = { [weak settingsWindow] in settingsWindow?.show() }
+        agent.openSettings = { [weak settingsWindow] in settingsWindow?.show(section: .agent) }
         coordinator.buddy.focusSpotScreenX = { [weak statusBar] in statusBar?.focusSpotX }
 
         self.coordinator = coordinator
@@ -24,7 +30,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         self.statusBar = statusBar
         self.settingsWindow = settingsWindow
+        self.agent = agent
         coordinator.start()
+        agent.start()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

@@ -1,0 +1,158 @@
+import Foundation
+import Observation
+
+/// Kinds of access the agent can ask for.
+enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
+    case fileRead, fileWrite, fileDelete, appControl, browser, terminal, systemSettings, externalCommunication
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fileRead: "Read files"
+        case .fileWrite: "Create, edit and move files"
+        case .fileDelete: "Move files to the Trash"
+        case .appControl: "Open and control apps"
+        case .browser: "Use the browser"
+        case .terminal: "Run commands"
+        case .systemSettings: "Change system settings"
+        case .externalCommunication: "Send, submit, publish or buy"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .fileRead: "doc.text.magnifyingglass"
+        case .fileWrite: "square.and.pencil"
+        case .fileDelete: "trash"
+        case .appControl: "macwindow"
+        case .browser: "globe"
+        case .terminal: "terminal"
+        case .systemSettings: "gearshape"
+        case .externalCommunication: "paperplane"
+        }
+    }
+
+    /// Why Bimo would need this, shown with every request.
+    var explanation: String {
+        switch self {
+        case .fileRead: "Bimo needs to look at these files to understand them. Nothing is changed."
+        case .fileWrite: "Bimo needs to create or change files here to do the task."
+        case .fileDelete: "Items go to the Trash, so you can put them back. Nothing is erased for good."
+        case .appControl: "Bimo needs to open or operate an app on your Mac."
+        case .browser: "Bimo needs to visit web pages in Bimo's own browser profile."
+        case .terminal: "Bimo needs to run a command on your Mac."
+        case .systemSettings: "This changes how your Mac is set up."
+        case .externalCommunication: "This reaches other people or services and cannot be taken back."
+        }
+    }
+
+    /// Hard gates are asked every single time and can never be granted permanently.
+    var isHardGate: Bool {
+        switch self {
+        case .fileDelete, .systemSettings, .externalCommunication: true
+        default: false
+        }
+    }
+}
+
+/// One thing the agent wants to do that needs approval.
+struct PermissionRequest: Codable, Equatable, Sendable {
+    var category: PermissionCategory
+    /// Folder (absolute path), app or site the request is about.
+    var scope: String
+    /// Plain description of the exact action, e.g. "Move 12 files into ~/Downloads/Invoices".
+    var action: String
+}
+
+/// How long an approval lasts.
+enum GrantDuration: String, Codable, Sendable {
+    case thisTask, always
+}
+
+struct PermissionGrant: Codable, Equatable, Identifiable, Sendable {
+    var id = UUID()
+    var category: PermissionCategory
+    /// Folder path. A grant covers the folder and everything inside it.
+    var scope: String
+    var duration: GrantDuration
+    var taskID: UUID?
+    var grantedAt: Date
+
+    func covers(_ request: PermissionRequest, taskID: UUID) -> Bool {
+        guard request.category == category, !category.isHardGate else { return false }
+        if duration == .thisTask && self.taskID != taskID { return false }
+        return PathPolicy.isInside(URL(fileURLWithPath: request.scope), folder: URL(fileURLWithPath: scope))
+    }
+}
+
+/// The user's answer to a permission prompt.
+enum PermissionDecision: String, Codable, Sendable {
+    case allowOnce, allowForTask, allowAlways, deny
+
+    var allows: Bool { self != .deny }
+}
+
+/// Remembered approvals. Built-in grants (Bimo's own workspace) are not stored and cannot be removed.
+@Observable
+final class PermissionGrantStore {
+    private(set) var grants: [PermissionGrant] = []
+    @ObservationIgnored private let fileURL: URL?
+    @ObservationIgnored let builtIn: [PermissionGrant]
+
+    init(fileURL: URL?, builtIn: [PermissionGrant]) {
+        self.fileURL = fileURL
+        self.builtIn = builtIn
+        if let fileURL, let data = try? Data(contentsOf: fileURL),
+           let saved = try? JSONDecoder.agent.decode([PermissionGrant].self, from: data) {
+            // Task-only grants do not survive a restart.
+            grants = saved.filter { $0.duration == .always }
+        }
+    }
+
+    func isCovered(_ request: PermissionRequest, taskID: UUID) -> Bool {
+        (builtIn + grants).contains { $0.covers(request, taskID: taskID) }
+    }
+
+    func add(_ request: PermissionRequest, duration: GrantDuration, taskID: UUID, now: Date = .now) {
+        guard !request.category.isHardGate else { return }
+        grants.append(PermissionGrant(category: request.category, scope: request.scope, duration: duration,
+                                      taskID: duration == .thisTask ? taskID : nil, grantedAt: now))
+        save()
+    }
+
+    func revoke(_ id: UUID) {
+        grants.removeAll { $0.id == id }
+        save()
+    }
+
+    func endTask(_ taskID: UUID) {
+        grants.removeAll { $0.taskID == taskID && $0.duration == .thisTask }
+    }
+
+    var permanentGrants: [PermissionGrant] { grants.filter { $0.duration == .always } }
+
+    private func save() {
+        guard let fileURL else { return }
+        let always = grants.filter { $0.duration == .always }
+        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder.agent.encode(always).write(to: fileURL, options: .atomic)
+    }
+}
+
+extension JSONEncoder {
+    static var agent: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }
+}
+
+extension JSONDecoder {
+    static var agent: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+}

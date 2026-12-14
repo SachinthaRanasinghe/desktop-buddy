@@ -9,11 +9,14 @@ enum DashboardTab: String, CaseIterable, Identifiable {
 struct DashboardView: View {
     let coordinator: BuddyCoordinator
     var openSettings: () -> Void
+    var openAgent: (() -> Void)?
     @State private var tab: DashboardTab
 
-    init(coordinator: BuddyCoordinator, initialTab: DashboardTab, openSettings: @escaping () -> Void) {
+    init(coordinator: BuddyCoordinator, initialTab: DashboardTab, openSettings: @escaping () -> Void,
+         openAgent: (() -> Void)? = nil) {
         self.coordinator = coordinator
         self.openSettings = openSettings
+        self.openAgent = openAgent
         _tab = State(initialValue: initialTab)
     }
 
@@ -75,6 +78,12 @@ struct DashboardView: View {
             Text("Bimo never blocks your clicks")
                 .foregroundStyle(.tertiary)
             Spacer()
+            if let openAgent {
+                Button("Tasks…", action: openAgent)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Bimo's agent tasks (⌃⌥B)")
+            }
             Button("Settings…", action: openSettings)
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
