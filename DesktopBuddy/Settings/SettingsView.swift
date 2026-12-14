@@ -50,7 +50,7 @@ struct SettingsView: View {
                 LabeledContent("Size") {
                     HStack {
                         Image(systemName: "person.fill").font(.caption2)
-                        Slider(value: $settings.characterScale, in: 0.7...1.0, step: 0.05)
+                        Slider(value: $settings.characterScale, in: 0.7...1.2, step: 0.05)
                         Image(systemName: "person.fill").font(.title3)
                     }
                 }

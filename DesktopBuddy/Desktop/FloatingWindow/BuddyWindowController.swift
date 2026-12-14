@@ -128,7 +128,7 @@ final class BuddyWindowController {
     private func relayout() {
         guard let screen = Self.homeScreen() else { return }
         menuBarHeight = MenuBarLayout.menuBarHeight(screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
-        guard let frame = MenuBarLayout.windowFrame(screenFrame: screen.frame, menuBarHeight: menuBarHeight) else {
+        guard let frame = MenuBarLayout.windowFrame(screenFrame: screen.frame, menuBarHeight: menuBarHeight, scale: scale) else {
             // No menu bar to live in (hidden menu bar): step aside until it is back.
             menuBarHeight = 0
             panel.orderOut(nil)
@@ -193,7 +193,7 @@ final class BuddyWindowController {
         let size = CGSize(width: Self.bubbleSize.width, height: Self.bubbleSize.height * max(1, scale))
         let x = bimoScreenX
         let origin = MenuBarLayout.bubbleOrigin(bimoX: x, panelSize: size, screenFrame: screen.frame,
-                                                menuBarHeight: menuBarHeight)
+                                                topInset: panel.frame.height)
         bubblePanel.setFrame(NSRect(origin: origin, size: size), display: false)
         let tailX = x - origin.x
         if abs(bubbleHost.rootView.tailX - tailX) > 0.5 {

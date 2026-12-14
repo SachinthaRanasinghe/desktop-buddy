@@ -6,32 +6,32 @@ import Testing
     let screen = CGRect(x: 0, y: 0, width: 1680, height: 1050)
     let visible = CGRect(x: 0, y: 74, width: 1680, height: 946)   // 30 pt menu bar, Dock at the bottom
 
-    @Test func windowCoversExactlyTheMenuBar() throws {
+    @Test func windowIsTheMenuBarPlusAFewPoints() throws {
         let bar = MenuBarLayout.menuBarHeight(screenFrame: screen, visibleFrame: visible)
         #expect(bar == 30)
         let frame = try #require(MenuBarLayout.windowFrame(screenFrame: screen, menuBarHeight: bar))
-        #expect(frame == CGRect(x: 0, y: 1020, width: 1680, height: 30))
-        // Nothing below the menu bar is covered, so window buttons stay reachable.
-        #expect(frame.minY >= visible.maxY)
+        #expect(frame.maxY == 1050)
+        #expect(frame.width == 1680)
+        // Feet dip only a little below the menu bar.
+        #expect(visible.maxY - frame.minY <= MenuBarLayout.maxOverhang)
     }
 
     @Test func noWindowWhenMenuBarIsHidden() {
         #expect(MenuBarLayout.windowFrame(screenFrame: screen, menuBarHeight: 0) == nil)
     }
 
-    @Test func bimoFitsInsideTheMenuBar() {
-        for scale in stride(from: 0.7, through: 1.3, by: 0.1) {
+    @Test func bimoFitsInsideHisWindow() throws {
+        for scale in stride(from: 0.7, through: 1.2, by: 0.05) {
+            let frame = try #require(MenuBarLayout.windowFrame(screenFrame: screen, menuBarHeight: 24, scale: scale))
             let ppu = MenuBarLayout.pointsPerUnit(menuBarHeight: 24, scale: scale)
-            let top = MenuBarLayout.groundInset + RobotRig.height * ppu
-            #expect(top <= 24, "too tall at scale \(scale)")
+            #expect(MenuBarLayout.groundInset + RobotRig.height * ppu <= frame.height, "too tall at scale \(scale)")
+            #expect(frame.height - 24 <= MenuBarLayout.maxOverhang)
         }
     }
 
-    @Test func defaultSizeFillsTheBar() {
+    @Test func defaultSizeIsBiggerThanTheBar() {
         let ppu = MenuBarLayout.pointsPerUnit(menuBarHeight: 30, scale: 1)
-        let height = RobotRig.height * ppu
-        #expect(height >= 26)
-        #expect(height + MenuBarLayout.groundInset <= 30)
+        #expect(abs(RobotRig.height * ppu - 36) < 0.01)
     }
 
     @Test func playsInTheMiddleOfTheBar() {
@@ -57,10 +57,10 @@ import Testing
 
     @Test func bubbleStaysOnScreenUnderTheBar() {
         let size = CGSize(width: 340, height: 44)
-        let left = MenuBarLayout.bubbleOrigin(bimoX: 10, panelSize: size, screenFrame: screen, menuBarHeight: 30)
+        let left = MenuBarLayout.bubbleOrigin(bimoX: 10, panelSize: size, screenFrame: screen, topInset: 39)
         #expect(left.x >= 0)
-        #expect(left.y + size.height <= 1020)
-        let right = MenuBarLayout.bubbleOrigin(bimoX: 1675, panelSize: size, screenFrame: screen, menuBarHeight: 30)
+        #expect(left.y + size.height <= 1050 - 39)
+        let right = MenuBarLayout.bubbleOrigin(bimoX: 1675, panelSize: size, screenFrame: screen, topInset: 39)
         #expect(right.x + size.width <= 1680)
     }
 }

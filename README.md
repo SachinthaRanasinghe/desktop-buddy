@@ -5,7 +5,7 @@
 Bimo is a tiny round 3D robot who lives in your Mac's menu bar.
 
 He plays in the middle of the bar: walks, runs, hops, dances, sits, waves and kicks a glowing ball.
-He is as tall as the menu bar (about 28 pt) and never covers your windows.
+He is about 36 pt tall: he stands in the menu bar and his feet dip just a few points below it, in the middle of the screen.
 He cheers you on during focus sessions, celebrates finished tasks, and reminds you to take breaks.
 
 ![Bimo in four colors](docs/bimo-colors.png)

@@ -1,6 +1,12 @@
 # Development log
 
-## Latest change (2026-12-14): bigger Bimo, middle of the bar
+## Latest change (2026-12-14): Bimo a bit bigger, true colors
+
+- 36 pt tall at size 1.0 (size slider up to 1.2). His feet dip about 7 pt below the menu bar, only in the middle of the screen.
+- Fixed: he looked washed-out white while walking. HDR auto exposure brightened the mostly empty frame; exposure is now fixed.
+- Verified: screenshots while walking and greeting; 59 tests pass.
+
+## Earlier (2026-12-14): bigger Bimo, middle of the bar
 
 - As tall as fits in the menu bar (about 27 pt on a 30 pt bar), with a bigger face and eyes.
 - Plays only in the middle 40% of the bar, stopping before the status icons.

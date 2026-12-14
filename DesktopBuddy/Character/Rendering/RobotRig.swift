@@ -131,7 +131,7 @@ final class RobotRig {
 
     private func buildLighting() {
         scene.lightingEnvironment.contents = RobotMaterials.environmentImage()
-        scene.lightingEnvironment.intensity = 0.9
+        scene.lightingEnvironment.intensity = 0.7
         scene.background.contents = NSColor.clear
 
         let key = SCNLight()
@@ -144,7 +144,7 @@ final class RobotRig {
 
         let rim = SCNLight()
         rim.type = .directional
-        rim.intensity = 550
+        rim.intensity = 260
         rim.color = NSColor(calibratedRed: 0.55, green: 0.6, blue: 1.0, alpha: 1)
         let rimNode = SCNNode()
         rimNode.light = rim
@@ -165,8 +165,11 @@ final class RobotRig {
         camera.zNear = 1
         camera.zFar = 30
         camera.wantsHDR = true
-        camera.bloomIntensity = 0.8
-        camera.bloomThreshold = 0.85
+        // Fixed exposure: with auto exposure the mostly empty, transparent frame made the
+        // camera brighten itself until Bimo looked washed out white.
+        camera.wantsExposureAdaptation = false
+        camera.bloomIntensity = 0.45
+        camera.bloomThreshold = 1.0
         camera.bloomBlurRadius = 2
         cameraNode.camera = camera
         cameraNode.position = SCNVector3(0, 0.9, 10)

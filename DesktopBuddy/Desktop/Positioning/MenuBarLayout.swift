@@ -5,8 +5,11 @@ import CoreGraphics
 enum MenuBarLayout {
     /// Horizontal centre of the Apple logo, from the left edge of the screen.
     static let logoCenterX: CGFloat = 27
-    /// Bimo's height in points at size 1.0: as tall as fits inside a standard menu bar.
-    static let baseHeight: CGFloat = 28
+    /// Bimo's height in points at size 1.0. A bit taller than a standard menu bar, so in the
+    /// middle of the screen his feet dip a few points below it.
+    static let baseHeight: CGFloat = 36
+    /// The most Bimo may reach below the menu bar.
+    static let maxOverhang: CGFloat = 14
     /// Bimo plays in the middle of the bar, away from app menus (left) and status icons (right).
     static let stageFraction: ClosedRange<CGFloat> = 0.3...0.7
     /// Bimo stands this far above the bottom edge of the menu bar.
@@ -19,18 +22,23 @@ enum MenuBarLayout {
         max(0, screenFrame.maxY - visibleFrame.maxY)
     }
 
-    /// The window covering the menu bar, or nil when there is no visible menu bar to live in.
-    static func windowFrame(screenFrame: CGRect, menuBarHeight: CGFloat) -> CGRect? {
-        guard menuBarHeight >= 16 else { return nil }
-        return CGRect(x: screenFrame.minX, y: screenFrame.maxY - menuBarHeight,
-                      width: screenFrame.width, height: menuBarHeight)
+    /// Bimo's height in points: `baseHeight × scale`, at most `maxOverhang` below the menu bar.
+    static func bimoHeight(menuBarHeight: CGFloat, scale: CGFloat) -> CGFloat {
+        let fits = max(10, menuBarHeight + maxOverhang - groundInset - 2)
+        return min(baseHeight * scale, fits)
     }
 
-    /// Points per scene unit. Bimo is sized by `scale`, but never taller than the menu bar allows.
+    /// The window: the menu bar strip, reaching just far enough below it for Bimo's feet.
+    /// Nil when there is no visible menu bar to live in.
+    static func windowFrame(screenFrame: CGRect, menuBarHeight: CGFloat, scale: CGFloat = 1) -> CGRect? {
+        guard menuBarHeight >= 16 else { return nil }
+        let height = max(menuBarHeight, bimoHeight(menuBarHeight: menuBarHeight, scale: scale) + groundInset + 2)
+        return CGRect(x: screenFrame.minX, y: screenFrame.maxY - height, width: screenFrame.width, height: height)
+    }
+
+    /// Points per scene unit.
     static func pointsPerUnit(menuBarHeight: CGFloat, scale: CGFloat) -> CGFloat {
-        let wanted = baseHeight * scale
-        let fits = max(10, menuBarHeight - groundInset - 2)
-        return min(wanted, fits) / RobotRig.height
+        bimoHeight(menuBarHeight: menuBarHeight, scale: scale) / RobotRig.height
     }
 
     /// Stretches of the bar Bimo can walk on, in window points: the middle of the bar, minus
@@ -57,8 +65,9 @@ enum MenuBarLayout {
     }
 
     /// Where the speech-bubble panel goes: centred under Bimo, kept on screen.
-    static func bubbleOrigin(bimoX: CGFloat, panelSize: CGSize, screenFrame: CGRect, menuBarHeight: CGFloat) -> CGPoint {
+    /// `topInset` is how far down from the top of the screen Bimo's window reaches.
+    static func bubbleOrigin(bimoX: CGFloat, panelSize: CGSize, screenFrame: CGRect, topInset: CGFloat) -> CGPoint {
         let x = min(max(screenFrame.minX + 4, bimoX - panelSize.width / 2), screenFrame.maxX - panelSize.width - 4)
-        return CGPoint(x: x, y: screenFrame.maxY - menuBarHeight - panelSize.height - 2)
+        return CGPoint(x: x, y: screenFrame.maxY - topInset - panelSize.height - 2)
     }
 }
