@@ -10,6 +10,8 @@ final class SettingsStore {
     var animationsEnabled: Bool { didSet { set(animationsEnabled, "animationsEnabled") } }
     var characterScale: Double { didSet { set(characterScale, "characterScale") } }
     var bimoColor: BimoColor { didSet { set(bimoColor.rawValue, "bimoColor") } }
+    var character: CharacterKind { didSet { set(character.rawValue, "character") } }
+    var accessory: Accessory { didSet { set(accessory.rawValue, "accessory") } }
     var showOnAllSpaces: Bool { didSet { set(showOnAllSpaces, "showOnAllSpaces") } }
     var buddyVisible: Bool { didSet { set(buddyVisible, "buddyVisible") } }
     var reactToAppSwitches: Bool { didSet { set(reactToAppSwitches, "reactToAppSwitches") } }
@@ -36,7 +38,9 @@ final class SettingsStore {
         self.defaults = defaults
         animationsEnabled = defaults.object(forKey: "animationsEnabled") as? Bool ?? true
         characterScale = defaults.object(forKey: "characterScale") as? Double ?? 1.0
-        bimoColor = BimoColor(rawValue: defaults.string(forKey: "bimoColor") ?? "") ?? .lilac
+        bimoColor = BimoColor(rawValue: defaults.string(forKey: "bimoColor") ?? "") ?? .natural
+        character = CharacterKind(rawValue: defaults.string(forKey: "character") ?? "") ?? .bimo
+        accessory = Accessory(rawValue: defaults.string(forKey: "accessory") ?? "") ?? .none
         showOnAllSpaces = defaults.object(forKey: "showOnAllSpaces") as? Bool ?? true
         buddyVisible = defaults.object(forKey: "buddyVisible") as? Bool ?? true
         reactToAppSwitches = defaults.object(forKey: "reactToAppSwitches") as? Bool ?? true
@@ -61,7 +65,7 @@ final class SettingsStore {
     }
 
     func resetToDefaults() {
-        for key in ["animationsEnabled", "characterScale", "bimoColor", "showOnAllSpaces",
+        for key in ["animationsEnabled", "characterScale", "bimoColor", "character", "accessory", "showOnAllSpaces",
                     "reactToAppSwitches", "soundEnabled", "soundVolume", "chattiness",
                     "quietHours", "inactiveMinutes", "sleepMinutes", "longWorkMinutes", "focusMinutes",
                     "breakMinutes", "autoStartBreaks"] {
@@ -71,6 +75,8 @@ final class SettingsStore {
         animationsEnabled = fresh.animationsEnabled
         characterScale = fresh.characterScale
         bimoColor = fresh.bimoColor
+        character = fresh.character
+        accessory = fresh.accessory
         showOnAllSpaces = fresh.showOnAllSpaces
         reactToAppSwitches = fresh.reactToAppSwitches
         soundEnabled = fresh.soundEnabled

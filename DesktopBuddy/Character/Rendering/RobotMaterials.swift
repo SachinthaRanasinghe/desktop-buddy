@@ -29,6 +29,55 @@ enum RobotMaterials {
         return m
     }
 
+    /// Soft, satin "plush toy" finish for the animal and creature characters.
+    static func plush(_ color: NSColor) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = color
+        m.roughness.contents = 0.55
+        m.metalness.contents = 0.0
+        m.clearCoat.contents = 0.25
+        m.clearCoatRoughness.contents = 0.3
+        return m
+    }
+
+    /// See-through, jelly-like finish (ghost and slime).
+    static func jelly(_ color: NSColor, transparency: CGFloat) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = color
+        m.roughness.contents = 0.15
+        m.clearCoat.contents = 1
+        m.clearCoatRoughness.contents = 0.05
+        m.emission.contents = color.blended(withFraction: 0.75, of: .black)
+        m.transparency = transparency
+        m.transparencyMode = .dualLayer
+        return m
+    }
+
+    /// Clear glass, for the astro bear's helmet and the boba lid: a faint additive sheen, so
+    /// whatever is inside stays easy to see.
+    static func clearGlass(strength: CGFloat = 0.14) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.diffuse.contents = NSColor(calibratedRed: 0.7 * strength, green: 0.85 * strength, blue: strength, alpha: 1)
+        m.blendMode = .add
+        m.writesToDepthBuffer = false
+        m.isDoubleSided = false
+        return m
+    }
+
+    /// Polished gold, for the crown.
+    static func gold() -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = NSColor(calibratedRed: 1.0, green: 0.78, blue: 0.3, alpha: 1)
+        m.roughness.contents = 0.25
+        m.metalness.contents = 0.85
+        m.emission.contents = NSColor(calibratedRed: 0.35, green: 0.22, blue: 0.0, alpha: 1)
+        return m
+    }
+
     static func visorGlass() -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased

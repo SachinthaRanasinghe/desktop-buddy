@@ -1,4 +1,4 @@
-// Renders the app icon from the real Bimo model: Bimo hanging from the top of the tile.
+// Renders the app icon from the real Bimo model: Bimo standing on a little menu bar.
 // Usage: scripts/make-icon.sh  (compiles this with the robot sources)
 import AppKit
 import SceneKit
@@ -10,9 +10,11 @@ import SceneKit
     rig.blush.opacity = 1
     rig.headLook.eulerAngles.y = -0.15
 
-    // Grip 150 px below the top of an 824 px view, at 260 px per scene unit.
+    // Feet 190 px above the bottom of an 824 px view, at 330 px per scene unit.
     let view = CGSize(width: 824, height: 824)
-    rig.frameCamera(viewSize: view, gripPoint: CGPoint(x: 412, y: 824 - 150), pointsPerUnit: 260)
+    let pointsPerUnit: CGFloat = 330
+    rig.root.position = SCNVector3(412 / pointsPerUnit, 190 / pointsPerUnit, 0)
+    rig.frameCamera(viewSize: view, pointsPerUnit: pointsPerUnit)
     let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
     renderer.scene = rig.scene
     renderer.pointOfView = rig.cameraNode
@@ -37,10 +39,10 @@ import SceneKit
             NSColor(calibratedRed: 0.22, green: 0.20, blue: 0.48, alpha: 1),
             NSColor(calibratedRed: 0.95, green: 0.55, blue: 0.75, alpha: 1),
         ])!.draw(in: tile, angle: 80)
-        // The bar Bimo hangs from.
-        let bar = NSBezierPath(roundedRect: NSRect(x: 100, y: 924 - 150 - 22, width: 824, height: 44),
-                               xRadius: 22, yRadius: 22)
-        NSColor(calibratedWhite: 1, alpha: 0.85).setFill()
+        // The menu bar Bimo walks on.
+        let bar = NSBezierPath(roundedRect: NSRect(x: 100, y: 100 + 190 - 44, width: 824, height: 44),
+                               xRadius: 0, yRadius: 0)
+        NSColor(calibratedWhite: 1, alpha: 0.8).setFill()
         bar.fill()
         bimo.draw(in: tile)
         return true

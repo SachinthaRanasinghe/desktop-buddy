@@ -1,25 +1,28 @@
 import AppKit
 import SceneKit
 
-/// Bimo's colour schemes, chosen in Settings.
+/// Colour choices in Settings. "Natural" keeps each character's own colours.
 enum BimoColor: String, CaseIterable, Codable, Identifiable, Sendable {
-    case lilac, pearl, peach, sky
+    case natural, lilac, pearl, peach, sky
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
 }
 
-/// Colour scheme for Bimo.
+/// Colour scheme for a character.
 struct BimoPalette {
     var shell: NSColor
     var accent: NSColor
     var eyes: NSColor
+    /// Belly, muzzle and other light patches.
+    var belly: NSColor = .white
 
     static let standard = palette(for: .lilac)
 
+    /// Bimo the robot's colours.
     static func palette(for color: BimoColor) -> BimoPalette {
         let eyes = NSColor(calibratedRed: 0.38, green: 0.95, blue: 1.0, alpha: 1)
         switch color {
-        case .lilac:
+        case .natural, .lilac:
             return BimoPalette(shell: NSColor(calibratedRed: 0.62, green: 0.56, blue: 1.0, alpha: 1),
                                accent: NSColor(calibratedRed: 1.0, green: 0.55, blue: 0.75, alpha: 1), eyes: eyes)
         case .pearl:
@@ -35,16 +38,17 @@ struct BimoPalette {
     }
 }
 
-/// Bimo: a tiny round "gumdrop" robot who lives in the menu bar.
+/// The buddy in the menu bar: one shared skeleton, dressed as any `CharacterKind`.
 ///
-/// `root` stands on the ground (its origin is between Bimo's feet). Hierarchy:
+/// `root` stands on the ground (its origin is between the feet). Hierarchy:
 ///
 ///     root (walks along the bar, turns, hops)
 ///     └─ torso (body: bobs, sits down)
 ///        ├─ arms (pivots at the shoulders)
 ///        ├─ legs
-///        └─ headLook (gaze: turns the round body a little)
-///           ├─ shell, face screen, antenna, ear nubs
+///        └─ headPivot → headLook (gaze: turns the round body a little)
+///           ├─ costume (the character's body, ears, tail... rebuilt on change)
+///           ├─ accessory
 ///           └─ eyesLook → left/right eye, blush
 final class RobotRig {
     let scene = SCNScene()
@@ -65,48 +69,69 @@ final class RobotRig {
     let effects = SCNNode()
     let cameraNode = SCNNode()
 
-    // Geometry, in scene units (1 unit is 40 pt at size 1.0).
+    // Geometry, in scene units.
     static let bodyCenterY: CGFloat = -0.84
     static let shoulder = CGPoint(x: 0.47, y: -0.6)   // relative to the torso origin; mirrored for the left arm
     static let armLength: CGFloat = 0.5
     static let eyeScale: CGFloat = 1.55
-    /// Torso height that puts Bimo's feet on the ground.
+    /// Torso height that puts the feet on the ground.
     static let standTorsoY: CGFloat = 1.66
-    /// Total height from feet to antenna tip, in scene units.
+    /// Total height from feet to the top of the head (antenna, ears, hats), in scene units.
     static let height: CGFloat = 1.72
+    /// The most any part may reach above the body centre, so nothing sticks out of the window.
+    static let topLimit: CGFloat = height - (standTorsoY + bodyCenterY)
     /// Arm angle (around z) for arms hanging relaxed at the sides (right arm; the left is negated).
     static let restArmAngle: CGFloat = -(.pi - 0.28)
 
     private(set) var palette: BimoPalette
+    private(set) var kind: CharacterKind = .bimo
+    private(set) var accessory: Accessory = .none
     let ledMaterial: SCNMaterial
-    private let shellMaterial: SCNMaterial
-    private let accentMaterial: SCNMaterial
-    private let accentGlowMaterials: [SCNMaterial]
+    var shellMaterial: SCNMaterial
+    let accentMaterial: SCNMaterial
+    let bellyMaterial: SCNMaterial
+    let accentGlowMaterials: [SCNMaterial]
     private var eyeGeometryCache: [EyeShape: SCNGeometry] = [:]
+    var costume = SCNNode()
+    var accessoryNode = SCNNode()
 
-    init(palette: BimoPalette = .standard) {
+    init(palette: BimoPalette = .standard, kind: CharacterKind = .bimo, accessory: Accessory = .none) {
         self.palette = palette
         ledMaterial = RobotMaterials.glow(palette.eyes, intensity: 1.4)
         shellMaterial = RobotMaterials.tintedShell(palette.shell)
         accentMaterial = RobotMaterials.glossyColor(palette.accent)
+        bellyMaterial = RobotMaterials.plush(palette.belly)
         accentGlowMaterials = [RobotMaterials.glow(palette.accent, intensity: 1.3),
                                RobotMaterials.glow(palette.accent, intensity: 0.9),
                                RobotMaterials.glow(palette.accent, intensity: 1)]
         buildLighting()
-        buildBimo()
+        buildSkeleton()
+        dress(kind, accessory: accessory, palette: palette)
         scene.rootNode.addChildNode(root)
         scene.rootNode.addChildNode(effects)
     }
 
-    /// Recolours Bimo in place.
+    /// Recolours the character in place.
     func apply(_ palette: BimoPalette) {
         self.palette = palette
         shellMaterial.diffuse.contents = palette.shell
+        if kind.floats {
+            shellMaterial.emission.contents = palette.shell.blended(withFraction: 0.75, of: .black)
+        }
         accentMaterial.diffuse.contents = palette.accent
         accentMaterial.emission.contents = palette.accent.blended(withFraction: 0.6, of: .black)
+        bellyMaterial.diffuse.contents = palette.belly
         for m in accentGlowMaterials {
             m.diffuse.contents = palette.accent
             m.emission.contents = palette.accent
+        }
+        ledMaterial.diffuse.contents = palette.eyes
+        ledMaterial.emission.contents = palette.eyes
+        ledMaterial.emission.intensity = kind.hasScreenFace ? 1.4 : 0.6
+        // Pink cheeks for everyone but the robot, whose cheeks glow in its accent colour.
+        if !kind.hasScreenFace {
+            accentGlowMaterials[1].diffuse.contents = NSColor(calibratedRed: 1, green: 0.5, blue: 0.62, alpha: 1)
+            accentGlowMaterials[1].emission.contents = NSColor(calibratedRed: 1, green: 0.5, blue: 0.62, alpha: 1)
         }
     }
 
@@ -127,7 +152,84 @@ final class RobotRig {
         cameraNode.position = SCNVector3(viewSize.width / pointsPerUnit / 2, viewSize.height / pointsPerUnit / 2, 10)
     }
 
+    // MARK: Dressing
+
+    /// Rebuilds the body as `kind`, wearing `accessory`. The skeleton and running animations stay.
+    func dress(_ kind: CharacterKind, accessory: Accessory, palette: BimoPalette) {
+        self.kind = kind
+        self.accessory = accessory
+        costume.removeFromParentNode()
+        accessoryNode.removeFromParentNode()
+        costume = SCNNode()
+        accessoryNode = SCNNode()
+        headLook.addChildNode(costume)
+        headLook.addChildNode(accessoryNode)
+        for limb in [leftArm, rightArm, leftLeg, rightLeg] {
+            limb.childNodes.filter { $0.name == "costume" }.forEach { $0.removeFromParentNode() }
+        }
+        antennaTip.geometry = nil
+        antennaTip.childNodes.forEach { $0.removeFromParentNode() }
+        blush.childNodes.forEach { $0.removeFromParentNode() }
+
+        shellMaterial = switch kind {
+        case .bimo: RobotMaterials.tintedShell(palette.shell)
+        case .ghost: RobotMaterials.jelly(palette.shell, transparency: 0.86)
+        case .slime: RobotMaterials.jelly(palette.shell, transparency: 0.8)
+        case .boba, .strawberry: RobotMaterials.tintedShell(palette.shell)
+        default: RobotMaterials.plush(palette.shell)
+        }
+        ledMaterial.lightingModel = .constant
+        apply(palette)
+
+        let look = buildCostume(kind)
+        eyesLook.position = SCNVector3(0, look.faceY, look.faceZ)
+        for (eye, side) in [(leftEye, CGFloat(-1)), (rightEye, 1)] {
+            eye.position = SCNVector3(look.eyeSpacing * side, 0, 0)
+        }
+        for side in [CGFloat(-1), 1] {
+            let cheek = SCNNode(geometry: SCNSphere(radius: 0.05))
+            cheek.geometry?.materials = [accentGlowMaterials[1]]
+            cheek.scale = SCNVector3(1.4, 0.6, 0.3)
+            cheek.position = SCNVector3((look.eyeSpacing + 0.13) * side, -0.15, -0.04)
+            blush.addChildNode(cheek)
+        }
+        leftLeg.isHidden = kind.floats
+        rightLeg.isHidden = kind.floats
+        buildAccessory(accessory, look: look)
+    }
+
     // MARK: Building
+
+    private func buildSkeleton() {
+        torso.position = SCNVector3(0, Self.standTorsoY, 0)
+        root.addChildNode(torso)
+        headPivot.position = SCNVector3(0, Self.bodyCenterY, 0)
+        torso.addChildNode(headPivot)
+        headPivot.addChildNode(headLook)
+        headLook.addChildNode(antennaTip)
+
+        headLook.addChildNode(eyesLook)
+        for (eye, side) in [(leftEye, CGFloat(-1)), (rightEye, 1)] {
+            eye.eulerAngles.y = 0.25 * side
+            eye.geometry = eyeGeometry(.open)
+            eyesLook.addChildNode(eye)
+        }
+        leftEye.scale = SCNVector3(Self.eyeScale, Self.eyeScale, 1)
+        rightEye.scale = SCNVector3(-Self.eyeScale, Self.eyeScale, 1)
+        blush.opacity = 0
+        eyesLook.addChildNode(blush)
+
+        for (arm, side) in [(leftArm, CGFloat(-1)), (rightArm, 1)] {
+            arm.position = SCNVector3(Self.shoulder.x * side, Self.shoulder.y, 0.05)
+            arm.eulerAngles.z = Self.restArmAngle * side
+            torso.addChildNode(arm)
+        }
+        buildMug(in: rightArm)
+        for (leg, side) in [(leftLeg, CGFloat(-1)), (rightLeg, 1)] {
+            leg.position = SCNVector3(0.22 * side, Self.bodyCenterY - 0.5, 0)
+            torso.addChildNode(leg)
+        }
+    }
 
     private func buildLighting() {
         scene.lightingEnvironment.contents = RobotMaterials.environmentImage()
@@ -174,123 +276,6 @@ final class RobotRig {
         cameraNode.camera = camera
         cameraNode.position = SCNVector3(0, 0.9, 10)
         scene.rootNode.addChildNode(cameraNode)
-    }
-
-    private func buildBimo() {
-        let shell = shellMaterial
-        let accent = accentMaterial
-        let joint = RobotMaterials.joint()
-
-        torso.position = SCNVector3(0, Self.standTorsoY, 0)
-        root.addChildNode(torso)
-        headPivot.position = SCNVector3(0, Self.bodyCenterY, 0)
-        torso.addChildNode(headPivot)
-        headPivot.addChildNode(headLook)
-
-        // Gumdrop body: a soft, slightly squat dome.
-        let body = SCNNode(geometry: SCNSphere(radius: 1))
-        (body.geometry as? SCNSphere)?.segmentCount = 64
-        body.geometry?.materials = [shell]
-        body.scale = SCNVector3(0.68, 0.62, 0.6)
-        headLook.addChildNode(body)
-        // Flatter, wider base so it reads as a gumdrop rather than an egg.
-        let base = SCNNode(geometry: SCNSphere(radius: 1))
-        (base.geometry as? SCNSphere)?.segmentCount = 64
-        base.geometry?.materials = [shell]
-        base.scale = SCNVector3(0.66, 0.36, 0.58)
-        base.position = SCNVector3(0, -0.22, 0)
-        headLook.addChildNode(base)
-
-        // Big glass face screen.
-        let face = SCNNode(geometry: SCNSphere(radius: 1))
-        (face.geometry as? SCNSphere)?.segmentCount = 64
-        face.geometry?.materials = [RobotMaterials.visorGlass()]
-        face.scale = SCNVector3(0.58, 0.43, 0.3)
-        face.position = SCNVector3(0, 0.08, 0.36)
-        headLook.addChildNode(face)
-
-        // Glass glint.
-        let glintPath = NSBezierPath(cgPath: EyeShape.arc(center: .zero, radius: 0.5, from: 112, to: 140, width: 0.04))
-        glintPath.flatness = 0.002
-        let glint = SCNNode(geometry: SCNShape(path: glintPath, extrusionDepth: 0.001))
-        let glintMaterial = RobotMaterials.glow(.white, intensity: 0.4)
-        glintMaterial.transparency = 0.5
-        glint.geometry?.materials = [glintMaterial]
-        glint.scale = SCNVector3(0.9, 0.62, 1)
-        glint.position = SCNVector3(0, 0.08, 0.655)
-        headLook.addChildNode(glint)
-
-        // Ear nubs in the accent colour.
-        for side in [CGFloat(-1), 1] {
-            let ear = SCNNode(geometry: SCNSphere(radius: 0.12))
-            ear.geometry?.materials = [accent]
-            ear.scale = SCNVector3(0.55, 1, 1)
-            ear.position = SCNVector3(0.66 * side, 0.02, 0)
-            headLook.addChildNode(ear)
-        }
-
-        // A short antenna sprout reaching up toward the grip.
-        let stalk = SCNNode(geometry: SCNCylinder(radius: 0.022, height: 0.2))
-        stalk.geometry?.materials = [joint]
-        stalk.position = SCNVector3(0, 0.68, 0)
-        headLook.addChildNode(stalk)
-        antennaTip.geometry = SCNSphere(radius: 0.065)
-        antennaTip.geometry?.materials = [accentGlowMaterials[0]]
-        antennaTip.position = SCNVector3(0, 0.8, 0)
-        headLook.addChildNode(antennaTip)
-
-        // Eyes.
-        eyesLook.position = SCNVector3(0, 0.1, 0.66)
-        headLook.addChildNode(eyesLook)
-        for (eye, side) in [(leftEye, CGFloat(-1)), (rightEye, 1)] {
-            eye.position = SCNVector3(0.21 * side, 0, 0)
-            eye.eulerAngles.y = 0.25 * side
-            eye.geometry = eyeGeometry(.open)
-            eyesLook.addChildNode(eye)
-        }
-        leftEye.scale = SCNVector3(Self.eyeScale, Self.eyeScale, 1)
-        rightEye.scale = SCNVector3(-Self.eyeScale, Self.eyeScale, 1)
-
-        for side in [CGFloat(-1), 1] {
-            let cheek = SCNNode(geometry: SCNSphere(radius: 0.05))
-            cheek.geometry?.materials = [accentGlowMaterials[1]]
-            cheek.scale = SCNVector3(1.4, 0.6, 0.3)
-            cheek.position = SCNVector3(0.34 * side, -0.15, -0.04)
-            blush.addChildNode(cheek)
-        }
-        blush.opacity = 0
-        eyesLook.addChildNode(blush)
-
-        // Arms: pivots at the shoulders, limbs pointing up (+y) toward the grip.
-        for (arm, side) in [(leftArm, CGFloat(-1)), (rightArm, 1)] {
-            arm.position = SCNVector3(Self.shoulder.x * side, Self.shoulder.y, 0.05)
-            arm.eulerAngles.z = Self.restArmAngle * side
-            let limb = SCNNode(geometry: SCNCapsule(capRadius: 0.08, height: Self.armLength))
-            limb.geometry?.materials = [shell]
-            limb.position = SCNVector3(0, Self.armLength / 2, 0)
-            let hand = SCNNode(geometry: SCNSphere(radius: 0.1))
-            hand.geometry?.materials = [accent]
-            hand.position = SCNVector3(0, Self.armLength, 0)
-            arm.addChildNode(limb)
-            arm.addChildNode(hand)
-            torso.addChildNode(arm)
-        }
-        buildMug(in: rightArm)
-
-        // Little dangling legs.
-        for (leg, side) in [(leftLeg, CGFloat(-1)), (rightLeg, 1)] {
-            leg.position = SCNVector3(0.22 * side, Self.bodyCenterY - 0.5, 0)
-            let stub = SCNNode(geometry: SCNCapsule(capRadius: 0.08, height: 0.26))
-            stub.geometry?.materials = [shell]
-            stub.position = SCNVector3(0, -0.1, 0)
-            let foot = SCNNode(geometry: SCNSphere(radius: 0.1))
-            foot.geometry?.materials = [accent]
-            foot.scale = SCNVector3(1, 0.75, 1.2)
-            foot.position = SCNVector3(0, -0.24, 0.03)
-            leg.addChildNode(stub)
-            leg.addChildNode(foot)
-            torso.addChildNode(leg)
-        }
     }
 
     private func buildMug(in arm: SCNNode) {

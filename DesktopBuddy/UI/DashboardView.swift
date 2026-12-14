@@ -50,7 +50,7 @@ struct DashboardView: View {
                     .foregroundStyle(.white)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text("Bimo")
+                Text(coordinator.settings.character.name)
                     .font(.system(.headline, design: .rounded))
                 Text(coordinator.buddyVisible ? coordinator.state.moodText : "Hidden")
                     .font(.system(.caption, design: .rounded))

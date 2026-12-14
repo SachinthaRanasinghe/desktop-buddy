@@ -206,7 +206,8 @@ final class BuddyCoordinator {
     private func say(_ moment: BuddyMoment, chance: Double = 1) -> Bool {
         guard buddy.isVisible, Double.random(in: 0..<1) < chance,
               let line = messages.line(for: moment, now: .now) else { return false }
-        buddy.bubble.say(line)
+        // Lines mention the buddy by name; use the chosen character's.
+        buddy.bubble.say(line.replacingOccurrences(of: "Bimo", with: settings.character.name))
         return true
     }
 
@@ -215,6 +216,7 @@ final class BuddyCoordinator {
     private func observeSettings() {
         withObservationTracking {
             _ = settings.animationsEnabled; _ = settings.characterScale; _ = settings.bimoColor; _ = settings.showOnAllSpaces
+            _ = settings.character; _ = settings.accessory
             _ = settings.soundEnabled; _ = settings.soundVolume
             _ = settings.chattiness; _ = settings.quietHours; _ = settings.inactiveMinutes
             _ = settings.sleepMinutes; _ = settings.longWorkMinutes; _ = settings.focusMinutes
@@ -231,7 +233,7 @@ final class BuddyCoordinator {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         buddy.animator.animationsEnabled = settings.animationsEnabled && !reduceMotion
         buddy.setScale(settings.characterScale)
-        buddy.setPalette(settings.bimoColor)
+        buddy.setLook(settings.character, color: settings.bimoColor, accessory: settings.accessory)
         buddy.setAllSpaces(settings.showOnAllSpaces)
         sounds.enabled = settings.soundEnabled
         sounds.volume = Float(settings.soundVolume)

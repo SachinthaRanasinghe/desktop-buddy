@@ -18,7 +18,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             button.imagePosition = .imageLeading
             button.target = self
             button.action = #selector(togglePopover)
-            button.toolTip = "Bimo"
+            button.toolTip = "Desktop Buddy"
         }
         popover.behavior = .transient
         popover.animates = true

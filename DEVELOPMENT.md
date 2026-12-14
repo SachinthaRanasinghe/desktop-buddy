@@ -1,6 +1,16 @@
 # Development log
 
-## Latest change (2026-12-14): Bimo a bit bigger, true colors
+## Latest change (2026-12-14): choose your character
+
+- 13 original characters in 5 groups (robot, animals, space, food, fantasy), each with its own name and colors.
+- 8 accessories anyone can wear on any character (chosen over separate boy/girl versions).
+- Settings: a grid of live 3D previews, a "Wearing" picker and a color picker with "Natural".
+- Speech lines use the chosen character's name.
+- App icon redrawn: Bimo standing on a menu bar.
+- Verified: every character and accessory rendered offscreen; six combinations screenshotted live in the menu bar; Settings rendered; 64 tests pass.
+- Not yet verified by hand: clicking a character in Settings and watching it change live.
+
+## Earlier (2026-12-14): Bimo a bit bigger, true colors
 
 - 36 pt tall at size 1.0 (size slider up to 1.2). His feet dip about 7 pt below the menu bar, only in the middle of the screen.
 - Fixed: he looked washed-out white while walking. HDR auto exposure brightened the mostly empty frame; exposure is now fixed.
@@ -36,7 +46,7 @@ Phase 5: Distribution (prepared). All five roadmap phases have a working first v
 ## Build status
 
 - Debug and Release builds: passing, 0 compiler warnings (Xcode 27.2, Swift 6 language mode)
-- Unit tests: 59 passing in 11 suites (Swift Testing)
+- Unit tests: 64 passing in 12 suites (Swift Testing)
 - Tested on: Apple Silicon, macOS 27
 - Measured: about 5% CPU and about 73 MB memory when idle; about 3% while napping
 

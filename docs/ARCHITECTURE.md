@@ -9,7 +9,7 @@ There are no third-party dependencies.
 | Folder | What lives there |
 | --- | --- |
 | `App/` | Entry point, `AppDelegate`, `BuddyCoordinator` (the brain), menu bar item, main menu |
-| `Character/Rendering/` | `RobotRig` builds Bimo from SceneKit shapes (origin = between his feet); colors; `RobotMaterials` |
+| `Character/Rendering/` | `RobotRig` (one shared skeleton, origin between the feet), `CharacterKind` and `Accessory` (the choices), `CharacterBuilders` (each character's and accessory's shapes), `RobotMaterials` |
 | `Character/Expressions/` | Eye shapes and facial expressions |
 | `Character/Animation/` | `RobotAnimator` (walking, play, per-state motion, blinks, gaze), `WanderPlanner` (what to do next), `SceneEffects` |
 | `Character/States/` | `BuddyState` and the pure `BuddyStateMachine` |
@@ -36,6 +36,14 @@ There are no third-party dependencies.
 - HDR bloom makes the LED eyes glow.
 - Motion loops are `SCNAction`s. Random "life" (blinks, glances, quirks) uses main-run-loop timers at irregular intervals, so the motion never looks like a fixed loop.
 - Frame rate: 30 fps while active, 15 fps asleep. About 5% CPU on Apple Silicon.
+
+## Characters
+
+- All 13 characters share one skeleton: torso, head, eyes, blush, arms, legs, mug. The animator only moves skeleton nodes, so every animation and expression works for every character.
+- `RobotRig.dress(_:accessory:palette:)` swaps the `costume` node (body, ears, tail...), the parts on the arms and legs, and the accessory. It runs live when Settings change.
+- Ghost and slime hide their legs and float.
+- Nothing may reach above `RobotRig.topLimit`; a unit test builds every character in every accessory and checks this.
+- Settings shows offscreen-rendered previews (`CharacterThumbnails`), cached per look.
 
 ## Menu bar window
 

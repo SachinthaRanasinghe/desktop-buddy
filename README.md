@@ -8,9 +8,24 @@ He plays in the middle of the bar: walks, runs, hops, dances, sits, waves and ki
 He is about 36 pt tall: he stands in the menu bar and his feet dip just a few points below it, in the middle of the screen.
 He cheers you on during focus sessions, celebrates finished tasks, and reminds you to take breaks.
 
-![Bimo in four colors](docs/bimo-colors.png)
+![Bimo in four colors](docs/characters.png)
 
 ## What it does
+
+**Pick your buddy**
+
+![All characters](docs/characters.png)
+
+- 13 characters, all original 3D designs:
+  - Robot: Bimo
+  - Animals: Miso the cat, Pip the bunny, Rusty the fox, Pebble the penguin
+  - Space friends: Zib the alien, Cosmo the astro bear
+  - Food buddies: Bao the dumpling, Tapi the boba tea, Berry the strawberry
+  - Fantasy: Puff the dragon, Wisp the ghost, Jelly the slime
+- 8 things to wear, for any character: bow, cap, flower, glasses, headphones, crown, bow tie, or nothing
+- Colors: each character's natural colors, or Lilac, Pearl, Peach, Sky
+- Every character walks, plays, shows every mood and expression, and says lines using its own name
+- Choose in Settings, Companion tab. The change shows right away.
 
 **Living in the menu bar**
 - A tiny glossy "gumdrop" robot with a glass face and glowing LED eyes, in real 3D (SceneKit)
@@ -21,7 +36,6 @@ He cheers you on during focus sessions, celebrates finished tasks, and reminds y
 - His eyes follow your cursor when it is nearby
 - Speech bubbles appear briefly just under the menu bar, and let clicks through too
 - Avoids the camera notch on MacBooks that have one
-- Four colors: Lilac, Pearl, Peach, Sky
 
 **Moods and animations**
 - Idle: wanders and plays along the menu bar

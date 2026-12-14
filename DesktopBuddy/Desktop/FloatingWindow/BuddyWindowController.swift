@@ -107,7 +107,15 @@ final class BuddyWindowController {
         rig.root.position.x = animator.planner.clamp((screenX - panel.frame.minX) / pointsPerUnit)
     }
 
-    func setPalette(_ color: BimoColor) { rig.apply(BimoPalette.palette(for: color)) }
+    /// Dresses the buddy as `kind` in `color`, wearing `accessory`. Only rebuilds when needed.
+    func setLook(_ kind: CharacterKind, color: BimoColor, accessory: Accessory) {
+        let palette = kind.palette(for: color)
+        if kind != rig.kind || accessory != rig.accessory {
+            rig.dress(kind, accessory: accessory, palette: palette)
+        } else {
+            rig.apply(palette)
+        }
+    }
 
     func setFrameRate(for state: BuddyState) {
         let fps = state == .sleeping ? 15 : 30

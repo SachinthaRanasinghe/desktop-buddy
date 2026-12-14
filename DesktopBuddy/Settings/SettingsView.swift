@@ -36,15 +36,26 @@ struct SettingsView: View {
             case .privacy: privacy
             }
         }
-        .frame(width: 500, height: 500)
+        .frame(width: 520, height: 600)
     }
 
     // MARK: Tabs
 
     private var companion: some View {
         Form {
-            Section("Bimo") {
-                Toggle("Show Bimo in the menu bar", isOn: Binding(
+            Section("Character") {
+                CharacterPicker(settings: settings)
+                Picker("Wearing", selection: $settings.accessory) {
+                    ForEach(Accessory.allCases) { item in
+                        Label(item.title, systemImage: item.symbol).tag(item)
+                    }
+                }
+                Picker("Color", selection: $settings.bimoColor) {
+                    ForEach(BimoColor.allCases) { Text($0.title).tag($0) }
+                }
+            }
+            Section("In the menu bar") {
+                Toggle("Show \(settings.character.name) in the menu bar", isOn: Binding(
                     get: { coordinator.buddyVisible },
                     set: { coordinator.setBuddyVisible($0) }))
                 LabeledContent("Size") {
@@ -53,9 +64,6 @@ struct SettingsView: View {
                         Slider(value: $settings.characterScale, in: 0.7...1.2, step: 0.05)
                         Image(systemName: "person.fill").font(.title3)
                     }
-                }
-                Picker("Color", selection: $settings.bimoColor) {
-                    ForEach(BimoColor.allCases) { Text($0.title).tag($0) }
                 }
                 Toggle("Show on every desktop space", isOn: $settings.showOnAllSpaces)
             }
