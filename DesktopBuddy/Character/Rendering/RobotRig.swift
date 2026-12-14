@@ -35,14 +35,14 @@ struct BimoPalette {
     }
 }
 
-/// Bimo: a small round "gumdrop" robot that hangs from the menu bar.
+/// Bimo: a tiny round "gumdrop" robot who lives in the menu bar.
 ///
-/// The scene origin is the grip point (where both hands hold on). Hierarchy:
+/// `root` stands on the ground (its origin is between Bimo's feet). Hierarchy:
 ///
-///     root = grip (swings like a pendulum)
-///     └─ torso (the hanging body: pull-ups, bounces)
-///        ├─ arms (pivots at the shoulders, reaching up to the grip)
-///        ├─ legs (dangling stubs)
+///     root (walks along the bar, turns, hops)
+///     └─ torso (body: bobs, sits down)
+///        ├─ arms (pivots at the shoulders)
+///        ├─ legs
 ///        └─ headLook (gaze: turns the round body a little)
 ///           ├─ shell, face screen, antenna, ear nubs
 ///           └─ eyesLook → left/right eye, blush
@@ -67,16 +67,15 @@ final class RobotRig {
 
     // Geometry, in scene units (1 unit is 40 pt at size 1.0).
     static let bodyCenterY: CGFloat = -0.84
-    static let shoulder = CGPoint(x: 0.47, y: -0.6)   // relative to grip; mirrored for the left arm
-    static let handSpread: CGFloat = 0.2                // hands sit at x = ±handSpread, y = 0
-    static var armLength: CGFloat { hypot(shoulder.x - handSpread, shoulder.y) }
-    /// Arm angle (around z) that points from the shoulder to the hand on the grip.
-    static var gripArmAngle: CGFloat { atan2(shoulder.x - handSpread, -shoulder.y) }
-    static let eyeScale: CGFloat = 1.2
-    static let restYaw: CGFloat = 0
-    static let restArmAngle: CGFloat = gripArmAngle
-    /// Bounds of everything that can be drawn, used for camera framing.
-    static let pointsPerUnit: CGFloat = 40
+    static let shoulder = CGPoint(x: 0.47, y: -0.6)   // relative to the torso origin; mirrored for the left arm
+    static let armLength: CGFloat = 0.5
+    static let eyeScale: CGFloat = 1.25
+    /// Torso height that puts Bimo's feet on the ground.
+    static let standTorsoY: CGFloat = 1.66
+    /// Total height from feet to antenna tip, in scene units.
+    static let height: CGFloat = 1.72
+    /// Arm angle (around z) for arms hanging relaxed at the sides (right arm; the left is negated).
+    static let restArmAngle: CGFloat = -(.pi - 0.28)
 
     private(set) var palette: BimoPalette
     let ledMaterial: SCNMaterial
@@ -120,14 +119,12 @@ final class RobotRig {
         return geometry
     }
 
-    /// Frames an orthographic camera so the grip lands on `gripPoint` (view points, origin bottom-left).
-    func frameCamera(viewSize: CGSize, gripPoint: CGPoint, pointsPerUnit: CGFloat) {
-        guard let camera = cameraNode.camera, viewSize.height > 0 else { return }
-        let unitsPerPoint = 1 / pointsPerUnit
-        camera.orthographicScale = Double(viewSize.height * unitsPerPoint / 2)
-        let cx = (viewSize.width / 2 - gripPoint.x) * unitsPerPoint
-        let cy = (viewSize.height / 2 - gripPoint.y) * unitsPerPoint
-        cameraNode.position = SCNVector3(cx, cy, 10)
+    /// Frames an orthographic camera so scene (0, 0) is the view's bottom-left corner and one
+    /// scene unit is `pointsPerUnit` points.
+    func frameCamera(viewSize: CGSize, pointsPerUnit: CGFloat) {
+        guard let camera = cameraNode.camera, viewSize.height > 0, pointsPerUnit > 0 else { return }
+        camera.orthographicScale = Double(viewSize.height / pointsPerUnit / 2)
+        cameraNode.position = SCNVector3(viewSize.width / pointsPerUnit / 2, viewSize.height / pointsPerUnit / 2, 10)
     }
 
     // MARK: Building
@@ -170,9 +167,9 @@ final class RobotRig {
         camera.wantsHDR = true
         camera.bloomIntensity = 0.8
         camera.bloomThreshold = 0.85
-        camera.bloomBlurRadius = 4
+        camera.bloomBlurRadius = 2
         cameraNode.camera = camera
-        cameraNode.position = SCNVector3(0, -0.9, 10)
+        cameraNode.position = SCNVector3(0, 0.9, 10)
         scene.rootNode.addChildNode(cameraNode)
     }
 
@@ -181,7 +178,7 @@ final class RobotRig {
         let accent = accentMaterial
         let joint = RobotMaterials.joint()
 
-        torso.position = SCNVector3(0, 0, 0)
+        torso.position = SCNVector3(0, Self.standTorsoY, 0)
         root.addChildNode(torso)
         headPivot.position = SCNVector3(0, Self.bodyCenterY, 0)
         torso.addChildNode(headPivot)
@@ -264,8 +261,8 @@ final class RobotRig {
         // Arms: pivots at the shoulders, limbs pointing up (+y) toward the grip.
         for (arm, side) in [(leftArm, CGFloat(-1)), (rightArm, 1)] {
             arm.position = SCNVector3(Self.shoulder.x * side, Self.shoulder.y, 0.05)
-            arm.eulerAngles.z = Self.gripArmAngle * side
-            let limb = SCNNode(geometry: SCNCapsule(capRadius: 0.075, height: Self.armLength))
+            arm.eulerAngles.z = Self.restArmAngle * side
+            let limb = SCNNode(geometry: SCNCapsule(capRadius: 0.08, height: Self.armLength))
             limb.geometry?.materials = [shell]
             limb.position = SCNVector3(0, Self.armLength / 2, 0)
             let hand = SCNNode(geometry: SCNSphere(radius: 0.1))

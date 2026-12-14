@@ -12,7 +12,6 @@ final class SettingsStore {
     var bimoColor: BimoColor { didSet { set(bimoColor.rawValue, "bimoColor") } }
     var showOnAllSpaces: Bool { didSet { set(showOnAllSpaces, "showOnAllSpaces") } }
     var buddyVisible: Bool { didSet { set(buddyVisible, "buddyVisible") } }
-    var clickThrough: Bool { didSet { set(clickThrough, "clickThrough") } }
     var reactToAppSwitches: Bool { didSet { set(reactToAppSwitches, "reactToAppSwitches") } }
 
     // Sound
@@ -40,7 +39,6 @@ final class SettingsStore {
         bimoColor = BimoColor(rawValue: defaults.string(forKey: "bimoColor") ?? "") ?? .lilac
         showOnAllSpaces = defaults.object(forKey: "showOnAllSpaces") as? Bool ?? true
         buddyVisible = defaults.object(forKey: "buddyVisible") as? Bool ?? true
-        clickThrough = defaults.object(forKey: "clickThrough") as? Bool ?? false
         reactToAppSwitches = defaults.object(forKey: "reactToAppSwitches") as? Bool ?? true
         soundEnabled = defaults.object(forKey: "soundEnabled") as? Bool ?? true
         soundVolume = defaults.object(forKey: "soundVolume") as? Double ?? 0.5
@@ -64,7 +62,7 @@ final class SettingsStore {
 
     func resetToDefaults() {
         for key in ["animationsEnabled", "characterScale", "bimoColor", "showOnAllSpaces",
-                    "clickThrough", "reactToAppSwitches", "soundEnabled", "soundVolume", "chattiness",
+                    "reactToAppSwitches", "soundEnabled", "soundVolume", "chattiness",
                     "quietHours", "inactiveMinutes", "sleepMinutes", "longWorkMinutes", "focusMinutes",
                     "breakMinutes", "autoStartBreaks"] {
             defaults.removeObject(forKey: key)
@@ -74,7 +72,6 @@ final class SettingsStore {
         characterScale = fresh.characterScale
         bimoColor = fresh.bimoColor
         showOnAllSpaces = fresh.showOnAllSpaces
-        clickThrough = fresh.clickThrough
         reactToAppSwitches = fresh.reactToAppSwitches
         soundEnabled = fresh.soundEnabled
         soundVolume = fresh.soundVolume

@@ -1,15 +1,18 @@
 # Development log
 
-## Latest change (2026-12-14): Bimo
+## Latest change (2026-12-14): Bimo moves into the menu bar
 
-- The robot is now **Bimo**: a small round gumdrop bot with a glass face screen, stubby arms and legs.
-- He hangs from the Apple logo in the menu bar and plays with it (peek, tap with sparkles, spin, wiggle, wave).
-- Every mood was reworked for hanging. Break = one-handed hang with coffee.
-- Four colors in Settings (Lilac default, Pearl, Peach, Sky). "Start position" was removed.
-- Dragging pulls him off the logo; he springs back on release.
-- The speech bubble now appears to his right.
-- Verified: each mood screenshotted hanging from the real menu bar; 54 unit tests pass.
-- Not yet verified by hand: poke, drag-and-spring-back, right-click menu, color picker.
+Hanging below the menu bar covered window close buttons, so Bimo now lives inside the menu bar.
+
+- About 22 pt tall, fits inside the bar, covers nothing below it.
+- Wanders the whole bar: walk, run, hop, spin, dance, sit, stretch, wave, look around, boop the Apple logo.
+- Always click-through. When the cursor touches him he runs aside, so menus stay usable.
+- Focus sessions: he walks to the timer in the menu bar and sits by it.
+- Speech bubble: a separate click-through panel under the bar, following him.
+- Removed: dragging, right-click menu, click-through setting (no longer needed).
+- Avoids the camera notch; hidden when the menu bar is hidden.
+- Verified: walking, logo visit and every mood screenshotted in the real menu bar; 58 unit tests pass; about 5% CPU.
+- Not yet verified by hand: the dodge when the cursor touches him, the color picker.
 
 ## Current phase
 
@@ -18,7 +21,7 @@ Phase 5: Distribution (prepared). All five roadmap phases have a working first v
 ## Build status
 
 - Debug and Release builds: passing, 0 compiler warnings (Xcode 27.2, Swift 6 language mode)
-- Unit tests: 54 passing in 10 suites (Swift Testing)
+- Unit tests: 58 passing in 11 suites (Swift Testing)
 - Tested on: Apple Silicon, macOS 27
 - Measured: about 5% CPU and about 73 MB memory when idle; about 3% while napping
 

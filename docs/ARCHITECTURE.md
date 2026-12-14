@@ -9,11 +9,11 @@ There are no third-party dependencies.
 | Folder | What lives there |
 | --- | --- |
 | `App/` | Entry point, `AppDelegate`, `BuddyCoordinator` (the brain), menu bar item, main menu |
-| `Character/Rendering/` | `RobotRig` builds Bimo from SceneKit shapes (origin = the grip point); colors; `RobotMaterials` |
+| `Character/Rendering/` | `RobotRig` builds Bimo from SceneKit shapes (origin = between his feet); colors; `RobotMaterials` |
 | `Character/Expressions/` | Eye shapes and facial expressions |
-| `Character/Animation/` | `RobotAnimator` (per-state motion, blinks, gaze), `SceneEffects` (Z's, hearts, confetti) |
+| `Character/Animation/` | `RobotAnimator` (walking, play, per-state motion, blinks, gaze), `WanderPlanner` (what to do next), `SceneEffects` |
 | `Character/States/` | `BuddyState` and the pure `BuddyStateMachine` |
-| `Desktop/` | Floating panel, window controller, speech bubble, `HangPlacement` (Apple-logo geometry), right-click menu |
+| `Desktop/` | Menu bar panel, window controller, speech-bubble panel, `MenuBarLayout` (menu bar geometry) |
 | `Activity/` | Idle-time reading, app-switch notifications, the pure `ActivityTracker` |
 | `Productivity/` | Focus timer, tasks, statistics, and their SwiftUI views |
 | `Notifications/` | `MessageEngine` (what the buddy says and when), message catalog, quiet hours |
@@ -35,18 +35,17 @@ There are no third-party dependencies.
   The robot is built from primitives in code, so there are no model files.
 - HDR bloom makes the LED eyes glow.
 - Motion loops are `SCNAction`s. Random "life" (blinks, glances, quirks) uses main-run-loop timers at irregular intervals, so the motion never looks like a fixed loop.
-- Frame rate follows the state: 15 fps asleep, 24 fps calm, 30 fps during lively reactions.
-  2× multisampling. About 5% CPU when idle on Apple Silicon.
+- Frame rate: 30 fps while active, 15 fps asleep. About 5% CPU on Apple Silicon.
 
-## Desktop window
+## Menu bar window
 
-- `BuddyPanel` is a borderless, non-activating `NSPanel` one level above the menu bar, allowed to overlap it. It never becomes key, so it never steals focus.
-- `HangPlacement` puts the window in the top-left corner of the main screen so Bimo's hands land on the Apple logo (measured at 27 pt from the left, gripping 70% down the menu bar). It also handles a hidden menu bar.
-- The camera is orthographic and framed so the scene origin (the grip) maps exactly to that point, at 40 pt per scene unit times the size setting.
-- After a drag, the window animates back to the logo.
-- The window polls the cursor about 12 times a second. When the cursor is over the robot's actual geometry (SceneKit hit test) or the speech bubble, the window accepts clicks. Everywhere else, `ignoresMouseEvents` is on, so clicks reach the apps underneath.
-- Dragging is handled manually, so a click (poke) and a drag can be told apart.
-- The speech bubble sits to Bimo's right, with its tail pointing at him.
+- `BuddyPanel` is a borderless, non-activating `NSPanel` one level above the menu bar. It covers exactly the menu bar strip of the main screen and nothing below it, so window controls are never hidden.
+- It always ignores mouse events. Every click goes to the menu bar or app underneath.
+- The camera is orthographic, framed so scene (0, 0) is the window's bottom-left and 1 unit = `pointsPerUnit` points. Bimo is 1.72 units tall, about 22 pt at size 1.0, and is never taller than the menu bar.
+- `WanderPlanner` picks idle activities and walk targets on the walkable stretches (two stretches when the screen has a notch).
+- The window polls the cursor about 12 times a second. Near Bimo, his eyes follow it. If it touches him, he runs a few steps away so the menu item under him is free.
+- The speech bubble is a separate click-through panel just under the menu bar, shown only while Bimo talks. It follows him as he walks.
+- When the menu bar is hidden (for example in full-screen apps), Bimo is not shown.
 
 ## Privacy by design
 
@@ -57,7 +56,7 @@ There are no third-party dependencies.
 ## Testing
 
 The core logic is pure and takes an injected clock, so it is unit-tested with Swift Testing:
-focus timer, state machine, activity tracker, message engine, quiet hours, statistics, task list, data store, Apple-logo placement and expressions.
+focus timer, state machine, activity tracker, message engine, quiet hours, statistics, task list, data store, menu bar layout, wander planner and expressions.
 
 Debug builds also have two development aids:
 - `BUDDY_DEMO_STATE=<state>` pins the robot in one animation state.

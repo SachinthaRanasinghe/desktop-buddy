@@ -72,10 +72,8 @@ struct DashboardView: View {
 
     private var footer: some View {
         HStack {
-            Toggle("Click-through", isOn: Bindable(coordinator.settings).clickThrough)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .help("Clicks pass straight through Bimo to whatever is underneath")
+            Text("Bimo never blocks your clicks")
+                .foregroundStyle(.tertiary)
             Spacer()
             Button("Settings…", action: openSettings)
                 .buttonStyle(.plain)

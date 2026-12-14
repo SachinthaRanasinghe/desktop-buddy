@@ -35,8 +35,7 @@ final class BuddyCoordinator {
         buddyVisible = settings.buddyVisible
 
         timer.onEvent = { [weak self] event in self?.handle(event) }
-        buddy.onPoke = { [weak self] in self?.poked() }
-        buddy.onDragEnded = { [weak self] in self?.say(.dragged, chance: 0.35) }
+        buddy.onDodge = { [weak self] in self?.say(.dodged, chance: 0.3) }
         appSwitches.onSwitch = { [weak self] in self?.appSwitched() }
         sounds.isMuted = { [weak self] in self?.settings.quietHours.contains(.now) ?? false }
     }
@@ -91,13 +90,6 @@ final class BuddyCoordinator {
     func celebrate() {
         react(.celebrating, for: 4)
         sounds.play(.focusDone)
-    }
-
-    private func poked() {
-        // A poke is input, so a sleeping buddy wakes up on the next activity poll anyway.
-        buddy.animator.poke()
-        say(.poke)
-        sounds.play(.poke)
     }
 
     // MARK: Events
@@ -223,7 +215,7 @@ final class BuddyCoordinator {
     private func observeSettings() {
         withObservationTracking {
             _ = settings.animationsEnabled; _ = settings.characterScale; _ = settings.bimoColor; _ = settings.showOnAllSpaces
-            _ = settings.clickThrough; _ = settings.soundEnabled; _ = settings.soundVolume
+            _ = settings.soundEnabled; _ = settings.soundVolume
             _ = settings.chattiness; _ = settings.quietHours; _ = settings.inactiveMinutes
             _ = settings.sleepMinutes; _ = settings.longWorkMinutes; _ = settings.focusMinutes
             _ = settings.breakMinutes; _ = settings.autoStartBreaks
@@ -241,7 +233,6 @@ final class BuddyCoordinator {
         buddy.setScale(settings.characterScale)
         buddy.setPalette(settings.bimoColor)
         buddy.setAllSpaces(settings.showOnAllSpaces)
-        buddy.setClickThrough(settings.clickThrough)
         sounds.enabled = settings.soundEnabled
         sounds.volume = Float(settings.soundVolume)
         messages.chattiness = settings.chattiness

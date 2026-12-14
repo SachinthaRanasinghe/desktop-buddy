@@ -4,9 +4,11 @@ import Observation
 /// Queue of lines for the speech bubble. Shows one at a time.
 @Observable
 final class SpeechBubbleModel {
-    private(set) var current: String?
-    /// Bubble frame in the bubble view's coordinates (top-left origin), for hit-testing.
-    @ObservationIgnored var bubbleFrame: CGRect = .zero
+    private(set) var current: String? {
+        didSet { if oldValue != current { onChange?(current) } }
+    }
+    /// Called when a line appears or the bubble empties.
+    @ObservationIgnored var onChange: ((String?) -> Void)?
     @ObservationIgnored private var queue: [String] = []
     @ObservationIgnored private var hideTimer: Timer?
 
@@ -53,63 +55,66 @@ final class SpeechBubbleModel {
     }
 }
 
+/// The bubble under the menu bar. Its tail points up at Bimo, at `tailX` within the view.
 struct SpeechBubbleView: View {
     let model: SpeechBubbleModel
     var scale: CGFloat = 1
+    var tailX: CGFloat = 40
+    @State private var bubbleWidth: CGFloat = 120
 
     var body: some View {
-        HStack(spacing: 0) {
-            if let text = model.current {
-                bubble(text)
-                    .transition(.scale(scale: 0.5, anchor: .leading).combined(with: .opacity))
-                    .id(text)
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                if let text = model.current {
+                    let left = min(max(4, tailX - bubbleWidth / 2), max(4, geo.size.width - bubbleWidth - 4))
+                    bubble(text, tail: min(max(14, tailX - left), bubbleWidth - 14))
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bubbleWidth = $0 }
+                        .offset(x: left)
+                        .transition(.scale(scale: 0.5, anchor: .top).combined(with: .opacity))
+                        .id(text)
+                }
             }
-            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .coordinateSpace(.named("bubbleSpace"))
-        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: model.current)
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: model.current)
     }
 
-    private func bubble(_ text: String) -> some View {
+    private func bubble(_ text: String, tail: CGFloat) -> some View {
         Text(text)
-            .font(.system(size: 13 * scale, weight: .semibold, design: .rounded))
-            .multilineTextAlignment(.center)
+            .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
+            .lineLimit(1)
+            .fixedSize()
             .foregroundStyle(.primary)
-            .padding(.horizontal, 14 * scale)
-            .padding(.vertical, 9 * scale)
+            .padding(.horizontal, 11 * scale)
+            .padding(.vertical, 6 * scale)
             .background {
-                BubbleShape(tail: 9 * scale)
+                BubbleShape(tail: 6 * scale, tailX: tail)
                     .fill(.regularMaterial)
-                    .overlay(BubbleShape(tail: 9 * scale)
+                    .overlay(BubbleShape(tail: 6 * scale, tailX: tail)
                         .stroke(LinearGradient(colors: [.cyan.opacity(0.7), .purple.opacity(0.5)],
                                                startPoint: .topLeading, endPoint: .bottomTrailing),
                                 lineWidth: 1))
-                    .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+                    .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
             }
-            .padding(.leading, 9 * scale)
-            .padding(.vertical, 4)
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("bubbleSpace")) } action: { frame in
-                model.bubbleFrame = frame
-            }
-            .onTapGesture { model.dismiss() }
+            .padding(.top, 7 * scale)
     }
 }
 
-/// Rounded rectangle with a small tail on the left, pointing at Bimo, as one outline.
+/// Rounded rectangle with a small tail on top at `tailX`, pointing up at Bimo, as one outline.
 nonisolated struct BubbleShape: Shape {
     var tail: CGFloat
+    var tailX: CGFloat
 
     func path(in rect: CGRect) -> Path {
-        let radius = min(16, rect.height / 2)
+        let radius = min(14, rect.height / 2)
         let body = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let x = rect.minX + tailX
         let t = CGMutablePath()
-        t.move(to: CGPoint(x: rect.minX + 2, y: rect.midY - tail))
-        t.addQuadCurve(to: CGPoint(x: rect.minX - tail, y: rect.midY),
-                       control: CGPoint(x: rect.minX - tail * 0.3, y: rect.midY - tail * 0.2))
-        t.addQuadCurve(to: CGPoint(x: rect.minX + 2, y: rect.midY + tail),
-                       control: CGPoint(x: rect.minX - tail * 0.3, y: rect.midY + tail * 0.2))
+        t.move(to: CGPoint(x: x - tail, y: rect.minY + 2))
+        t.addQuadCurve(to: CGPoint(x: x, y: rect.minY - tail),
+                       control: CGPoint(x: x - tail * 0.2, y: rect.minY - tail * 0.3))
+        t.addQuadCurve(to: CGPoint(x: x + tail, y: rect.minY + 2),
+                       control: CGPoint(x: x + tail * 0.2, y: rect.minY - tail * 0.3))
         t.closeSubpath()
         return Path(body.union(t))
     }

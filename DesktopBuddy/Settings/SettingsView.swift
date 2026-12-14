@@ -44,13 +44,13 @@ struct SettingsView: View {
     private var companion: some View {
         Form {
             Section("Bimo") {
-                Toggle("Show Bimo on the menu bar", isOn: Binding(
+                Toggle("Show Bimo in the menu bar", isOn: Binding(
                     get: { coordinator.buddyVisible },
                     set: { coordinator.setBuddyVisible($0) }))
                 LabeledContent("Size") {
                     HStack {
                         Image(systemName: "person.fill").font(.caption2)
-                        Slider(value: $settings.characterScale, in: 0.6...1.6, step: 0.1)
+                        Slider(value: $settings.characterScale, in: 0.7...1.3, step: 0.1)
                         Image(systemName: "person.fill").font(.title3)
                     }
                 }
@@ -58,10 +58,9 @@ struct SettingsView: View {
                     ForEach(BimoColor.allCases) { Text($0.title).tag($0) }
                 }
                 Toggle("Show on every desktop space", isOn: $settings.showOnAllSpaces)
-                Toggle("Click-through (clicks pass to apps underneath)", isOn: $settings.clickThrough)
             }
             Section("Animation") {
-                Toggle("Body animations and effects", isOn: $settings.animationsEnabled)
+                Toggle("Walking, play and effects", isOn: $settings.animationsEnabled)
                 if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                     Text("Reduce Motion is on in System Settings, so body animations stay off.")
                         .font(.caption).foregroundStyle(.secondary)

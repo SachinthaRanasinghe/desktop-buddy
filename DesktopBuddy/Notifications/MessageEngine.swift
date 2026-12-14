@@ -14,16 +14,15 @@ enum BuddyMoment: String, CaseIterable, Sendable {
     case breakStarted
     case breakOver
     case greeting
-    case poke
     case encouragement
-    case dragged
+    case dodged
 
     /// Direct reactions to something the user just did. These ignore the chattiness
     /// cooldown, because silence would feel broken.
     var isUserInitiated: Bool {
         switch self {
         case .focusStarted, .focusCompleted, .focusStoppedEarly, .taskCompleted, .allTasksDone,
-             .poke, .dragged, .breakStarted, .breakOver, .greeting:
+             .dodged, .breakStarted, .breakOver, .greeting:
             true
         default:
             false
@@ -38,7 +37,7 @@ enum BuddyMoment: String, CaseIterable, Sendable {
         case .inactive: 10 * 60
         case .welcomeBack: 5 * 60
         case .longWork: 20 * 60
-        case .poke, .dragged: 4
+        case .dodged: 20
         default: 0
         }
     }

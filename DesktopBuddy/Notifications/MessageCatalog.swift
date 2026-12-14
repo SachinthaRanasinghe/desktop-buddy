@@ -61,15 +61,8 @@ enum MessageCatalog {
         ],
         .greeting: [
             "Hi! I'm Bimo.",
-            "Bimo here! Hanging around.",
+            "Bimo here! I live on your menu bar now.",
             "Hello! Let's have a good day.",
-        ],
-        .poke: [
-            "Hehe, that tickles!",
-            "Hi there!",
-            "Beep boop!",
-            "You poked me!",
-            "I'm here, I'm here!",
         ],
         .encouragement: [
             "You're doing great!",
@@ -77,10 +70,11 @@ enum MessageCatalog {
             "I believe in you!",
             "Keep going, you've got this!",
         ],
-        .dragged: [
-            "Wheee!",
-            "Whoa, where are we going?",
-            "Boing! Back on my logo.",
+        .dodged: [
+            "Eep! Coming through!",
+            "Oops, your menu! Moving!",
+            "Zoom! Out of your way.",
+            "Whoops, sorry!",
         ],
     ]
 }

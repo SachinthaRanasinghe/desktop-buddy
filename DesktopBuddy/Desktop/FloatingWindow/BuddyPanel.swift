@@ -9,20 +9,22 @@ final class BuddyPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
-        // Just above the menu bar, so Bimo can hang from the Apple logo.
+        // Just above the menu bar, so Bimo can walk along it.
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 1)
         isMovable = false               // we move it ourselves so clicks and drags can be told apart
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         animationBehavior = .none
         becomesKeyOnlyIfNeeded = true
+        // Bimo never takes clicks: everything passes through to the menu bar and apps.
+        ignoresMouseEvents = true
         setAllSpaces(true)
     }
 
     func setAllSpaces(_ allSpaces: Bool) {
         collectionBehavior = allSpaces
-            ? [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-            : [.moveToActiveSpace, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+            ? [.canJoinAllSpaces, .stationary, .ignoresCycle]
+            : [.moveToActiveSpace, .stationary, .ignoresCycle]
     }
 
     /// Allow the window to overlap the menu bar.

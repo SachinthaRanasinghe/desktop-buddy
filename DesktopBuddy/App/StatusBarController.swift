@@ -37,6 +37,12 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         openPopover()
     }
 
+    /// Screen x just left of the menu bar item, where Bimo sits during focus sessions.
+    var focusSpotX: CGFloat? {
+        guard let frame = statusItem.button?.window?.frame, frame.width > 0 else { return nil }
+        return frame.minX - 14
+    }
+
     @objc private func togglePopover() {
         if popover.isShown { popover.performClose(nil) } else { openPopover() }
     }

@@ -4,7 +4,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: BuddyCoordinator?
     private var statusBar: StatusBarController?
     private var settingsWindow: SettingsWindowController?
-    private var contextMenu: BuddyContextMenu?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // When hosting unit tests, don't start the companion.
@@ -15,12 +14,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                            store: DataStore(fileURL: DataStore.defaultFileURL()))
         let settingsWindow = SettingsWindowController(coordinator: coordinator)
         let statusBar = StatusBarController(coordinator: coordinator)
-        let contextMenu = BuddyContextMenu(coordinator: coordinator)
 
         statusBar.openSettings = { [weak settingsWindow] in settingsWindow?.show() }
-        contextMenu.openSettings = { [weak settingsWindow] in settingsWindow?.show() }
-        contextMenu.openDashboard = { [weak statusBar] tab in statusBar?.show(tab: tab) }
-        coordinator.buddy.menuProvider = { [weak contextMenu] in contextMenu?.makeMenu() }
+        coordinator.buddy.focusSpotScreenX = { [weak statusBar] in statusBar?.focusSpotX }
 
         self.coordinator = coordinator
         #if DEBUG
@@ -28,7 +24,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         self.statusBar = statusBar
         self.settingsWindow = settingsWindow
-        self.contextMenu = contextMenu
         coordinator.start()
     }
 
