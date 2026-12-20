@@ -8,6 +8,8 @@ import Observation
 final class AgentController {
     let settings: AgentSettings
     private(set) var engine: AgentEngine?
+    /// Bimo's browser; nil until Agent mode is on, or when Chrome is not installed.
+    private(set) var browser: BrowserService?
     /// Last provider problem, shown in the task window.
     private(set) var setupProblem: String?
 
@@ -48,11 +50,17 @@ final class AgentController {
                 PermissionGrant(category: .fileWrite, scope: workspace.root.path, duration: .always, grantedAt: .now),
             ]
             let grants = PermissionGrantStore(fileURL: support.appendingPathComponent("permissions.json"), builtIn: builtIn)
+            let browser = ChromeLauncher.isChromeInstalled
+                ? BrowserService(launcher: ChromeLauncher(profileFolder: ChromeLauncher.defaultProfileFolder(),
+                                                          mode: settings.browserShowsWindow ? .window : .hidden))
+                : nil
+            browser?.allowed = settings.webEnabled
+            self.browser = browser
             let engine = AgentEngine(store: TaskStore(root: support.appendingPathComponent("tasks", isDirectory: true)),
                                      gate: PermissionGate(grants: grants),
                                      log: ActivityLog(fileURL: support.appendingPathComponent("activity.jsonl")),
                                      memory: AgentMemory(fileURL: support.appendingPathComponent("memory.json")),
-                                     workspace: workspace, paths: paths,
+                                     workspace: workspace, paths: paths, browser: browser,
                                      makeProvider: { [weak self] in
                                          guard let self else { throw AIError.notConfigured("Agent mode is off") }
                                          return try self.makeProvider()
@@ -77,6 +85,7 @@ final class AgentController {
             engine.log.add(.system, "Agent mode turned off")
         }
         HotKeyCenter.shared.unregisterAll()
+        if let browser { Task { await browser.shutdown() } }
         window?.close()
         coordinator?.setAgentWorking(false)
     }
@@ -89,6 +98,27 @@ final class AgentController {
         } catch {
             setupProblem = error.localizedDescription
             throw error
+        }
+    }
+
+    /// Applies browser settings changed while Agent mode is on.
+    func browserSettingsChanged() {
+        browser?.allowed = settings.webEnabled
+        browser?.launcher.mode = settings.browserShowsWindow ? .window : .hidden
+    }
+
+    /// Opens Bimo's browser in a window so the user can sign in to sites themselves.
+    func openBrowserForSignIn() async -> String? {
+        guard let browser else { return ChromeLauncher.isChromeInstalled ? "Turn on Agent mode first." : BrowserError.chromeNotFound.localizedDescription }
+        do {
+            browser.launcher.mode = .window
+            defer { browser.launcher.mode = settings.browserShowsWindow ? .window : .hidden }
+            try await browser.openForSignIn()
+            // A hidden Chrome is brought to the front so the user can sign in.
+            NSRunningApplication.runningApplications(withBundleIdentifier: ChromeLauncher.bundleID).forEach { $0.unhide() }
+            return nil
+        } catch {
+            return error.localizedDescription
         }
     }
 

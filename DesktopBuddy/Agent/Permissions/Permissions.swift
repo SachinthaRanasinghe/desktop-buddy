@@ -3,7 +3,7 @@ import Observation
 
 /// Kinds of access the agent can ask for.
 enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
-    case fileRead, fileWrite, fileDelete, appControl, browser, terminal, systemSettings, externalCommunication
+    case fileRead, fileWrite, fileDelete, appControl, browser, browserAction, terminal, systemSettings, externalCommunication
 
     var id: String { rawValue }
 
@@ -13,7 +13,8 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fileWrite: "Create, edit and move files"
         case .fileDelete: "Move files to the Trash"
         case .appControl: "Open and control apps"
-        case .browser: "Use the browser"
+        case .browser: "Visit websites"
+        case .browserAction: "Click and type on a website"
         case .terminal: "Run commands"
         case .systemSettings: "Change system settings"
         case .externalCommunication: "Send, submit, publish or buy"
@@ -27,6 +28,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fileDelete: "trash"
         case .appControl: "macwindow"
         case .browser: "globe"
+        case .browserAction: "cursorarrow.click"
         case .terminal: "terminal"
         case .systemSettings: "gearshape"
         case .externalCommunication: "paperplane"
@@ -40,7 +42,8 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fileWrite: "Bimo needs to create or change files here to do the task."
         case .fileDelete: "Items go to the Trash, so you can put them back. Nothing is erased for good."
         case .appControl: "Bimo needs to open or operate an app on your Mac."
-        case .browser: "Bimo needs to visit web pages in Bimo's own browser profile."
+        case .browser: "Bimo reads web pages in its own Chrome profile (not yours). Nothing is clicked, typed or sent."
+        case .browserAction: "Bimo needs to click links and buttons or fill in fields on this site. Anything that sends, submits or buys is asked separately."
         case .terminal: "Bimo needs to run a command on your Mac."
         case .systemSettings: "This changes how your Mac is set up."
         case .externalCommunication: "This reaches other people or services and cannot be taken back."
@@ -65,6 +68,11 @@ struct PermissionRequest: Codable, Equatable, Sendable {
     var action: String
 }
 
+/// How a scope is shown to people: a folder as ~/..., a website by name.
+func displayScope(_ scope: String, paths: PathPolicy) -> String {
+    WebScope.isWeb(scope) ? WebScope.display(scope) : paths.display(URL(fileURLWithPath: scope))
+}
+
 /// How long an approval lasts.
 enum GrantDuration: String, Codable, Sendable {
     case thisTask, always
@@ -82,6 +90,7 @@ struct PermissionGrant: Codable, Equatable, Identifiable, Sendable {
     func covers(_ request: PermissionRequest, taskID: UUID) -> Bool {
         guard request.category == category, !category.isHardGate else { return false }
         if duration == .thisTask && self.taskID != taskID { return false }
+        if WebScope.isWeb(scope) || WebScope.isWeb(request.scope) { return WebScope.covers(grant: scope, request: request.scope) }
         return PathPolicy.isInside(URL(fileURLWithPath: request.scope), folder: URL(fileURLWithPath: scope))
     }
 }

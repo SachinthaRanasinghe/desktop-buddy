@@ -634,6 +634,11 @@ enum DocumentReader {
         let text = xlsxText(entries)
         let missing = sheets.flatMap(\.columns).filter { !text.contains($0) }
         guard missing.isEmpty else { return FileCheck(ok: false, note: "Missing column headers: \(missing.prefix(3).joined(separator: ", ")).") }
+        // The cell text itself must be there, not just the right number of rows.
+        let textCells = sheets.flatMap { $0.rows.flatMap { $0 } }.map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && Double($0) == nil }
+        let lost = textCells.filter { !text.contains($0) }
+        guard lost.isEmpty else { return FileCheck(ok: false, note: "\(lost.count) cell value(s) are missing when read back, e.g. “\(lost[0].prefix(40))”.") }
         let total = expectedRows.reduce(0, +)
         return FileCheck(ok: true, note: "Opened and read back: \(sheets.count) sheet\(sheets.count == 1 ? "" : "s"), \(total) rows including headers.")
     }

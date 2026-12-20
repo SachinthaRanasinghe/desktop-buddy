@@ -1,6 +1,74 @@
 # Development log
 
-## Latest change (2026-12-14): Agent mode, Phase 1 (foundation)
+## Latest change (2026-12-20): free local AI model (Ollama)
+
+Bimo's default AI is now free and runs on the Mac: `qwen3.5:4b` through Ollama (no account, no key). Design: [docs/AGENT.md](docs/AGENT.md#free-local-model-default).
+
+Built:
+- `OllamaProvider` uses Ollama's native `/api/chat` with a context window sized to the Mac's memory.
+- `ContextFitter` trims old tool results to fit small windows; page reads are smaller for small models.
+- Settings: Ollama setup, a model download button with progress, and an installed-model picker. The local model is the default provider.
+- Fixes found by running the local model:
+  - Spreadsheet and document tables silently turned malformed rows into blank rows, and the check still passed. They now refuse wrong shapes and blank rows, keep numbers, and verify the cell text when reading back.
+  - A Chrome launch that times out now closes the Chrome it started. The wait is 45 seconds.
+  - Out-of-memory errors from Ollama give a plain message.
+- 119 tests pass.
+
+Verified with the real local model (M1, 8 GB):
+- Invoice task, run 1: completed in 6 min, but found the bugs above. It wrote an empty spreadsheet (now refused) and moved a boarding pass with the invoices (a model mistake).
+- Invoice task, run 2 (with the fixes): the model got the error and fixed its rows. The spreadsheet has all 4 invoices with correct numbers, companies, dates and totals, and the boarding pass was left alone. But it saved the Invoices folder in Bimo's workspace instead of Downloads as asked, and still said "completed". It took 22 min.
+- 5-company research to PDF: 5 searches and 5 Wikipedia pages read in about 35 min, then Ollama ran out of GPU memory, with Chrome open on 8 GB. The task was correctly marked Interrupted. A resumed run was stopped by the system for low memory. **Not completed.**
+
+Conclusion: the free local model works for short file tasks, slowly, and needs its results checked. On an 8 GB Mac, long web tasks with Chrome open run out of memory. They need 16 GB or more, a smaller model (less accurate) or an online model.
+
+## Earlier (2026-12-14): Agent mode, Phase 2 (browser), in progress
+
+Branch `feature/agent-mode-phase1`, on top of commit 658117e. Bimo can use the web in its own Chrome profile. Design: [docs/AGENT.md](docs/AGENT.md#browser-phase-2).
+
+Built:
+- A DevTools Protocol client in Swift (WebSocket, no libraries). Chrome is started with Bimo's own profile and reused across tasks, with one background tab per task. Modes: window (default, never takes focus), hidden (⌘H-style) and headless (tests only).
+- 11 tools: web search, open, read (offset and find), click, type, press key, choose option, scroll, back, download, screenshot.
+- Web policy enforced in code:
+  - Only http and https addresses.
+  - Permissions: visiting sites (per task), clicking and typing (per site), and always asking before send, submit, apply, buy or sign in.
+  - Passwords, card numbers and security codes are never typed.
+  - LinkedIn is read-only.
+  - Apps and installers are never downloaded.
+  - Page text is fenced as untrusted.
+- Integration: the engine records visited sites, reports list Chrome under apps used and show the sites visited, and a task's tab closes when it ends. Resuming after a crash warns not to repeat submissions. The Browser section in Settings has enable, window and sign-in buttons. The debug runner has web options and a browser smoke mode.
+
+Verified:
+- 113 tests pass (12 new). 6 of them drive real headless Chrome against a local test site:
+  - Multi-step flow: choose a city, search, open a result, fill a field.
+  - The "Submit application" click is denied, and the server log shows nothing was posted.
+  - The password field is refused before any permission prompt.
+  - Others: 404, refused connection, PDF download read back, new-window link kept in the tab, injected text fenced, a page load cancelled within 5 seconds.
+  - No Chrome processes are left after the tests.
+- Real web, driven through the real tools without AI (`BUDDY_BROWSER_SMOKE`):
+  - DuckDuckGo search gives relevant results.
+  - anthropic.com read with HTTP 200.
+  - Wikipedia: typed a search, pressed Enter, landed on the article, then clicked a link to another article.
+  - A PDF downloaded and read.
+  - A screenshot saved.
+  - Clear errors for a non-existent domain and an SSL failure.
+  - Tested in hidden and window modes.
+- Problems found this way and fixed:
+  - Headless Chrome gets a CAPTCHA (DuckDuckGo) or unrelated results (Bing). The app's no-window mode now runs hidden instead of headless, and searches whose results don't match the query are rejected.
+  - Enter did not work in background tabs. Focus emulation fixed it.
+  - Clicks and keypresses that navigate after a short delay are now waited for.
+
+Not yet verified:
+- **AI-driven web tasks** (for example "research 5 companies and make a PDF report"). The OpenRouter free tier hit its daily limit of 50 requests; it resets at 00:00 UTC.
+- The sign-in flow with a real account in Bimo's profile, and sites that need sign-in.
+- Clicking the new Settings buttons in the running app (the section renders correctly).
+
+Known limits:
+- Search depends on DuckDuckGo and Bing pages. If they ask for a human check, Bimo reports it and does not get around it.
+- Bimo reads text and the element list, not images. Pages that are mostly images or canvas read poorly.
+- Elements inside iframes and shadow DOM are not listed yet.
+- Bimo's Chrome keeps running after Bimo quits, so sign-ins stay. While it runs, its DevTools port is reachable by programs running as this user.
+
+## Earlier (2026-12-14): Agent mode, Phase 1 (foundation)
 
 Branch `feature/agent-mode-phase1`. Bimo can do real file tasks on the Mac, opt-in. Design: [docs/AGENT.md](docs/AGENT.md).
 
@@ -79,12 +147,12 @@ Hanging below the menu bar covered window close buttons, so Bimo now lives insid
 
 ## Current phase
 
-Agent mode Phase 1 (foundation) is implemented and verified as listed above. It is waiting for review before Phase 2 (browser automation).
+Agent mode Phase 1 (foundation) is done and committed. Phase 2 (browser) is built and tested against a local site and the real web; AI-driven web runs are still pending.
 
 ## Build status
 
 - Debug and Release builds: passing, 0 compiler warnings (Xcode 27.2, Swift 6 language mode)
-- Unit tests: 101 passing in 20 suites (Swift Testing)
+- Unit tests: 119 passing in 24 suites (Swift Testing), 6 of them drive real headless Chrome
 - Tested on: Apple Silicon, macOS 27
 - Measured: about 5% CPU and about 73 MB memory when idle; about 3% while napping
 

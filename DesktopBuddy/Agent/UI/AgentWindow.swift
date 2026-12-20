@@ -450,7 +450,7 @@ private struct PermissionCard: View {
                     Image(systemName: request.category.symbol).frame(width: 20).foregroundStyle(request.category.isHardGate ? .red : .accentColor)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(request.action).fontWeight(.medium).textSelection(.enabled)
-                        Text("\(request.category.title) · \(paths.display(URL(fileURLWithPath: request.scope)))")
+                        Text("\(request.category.title) · \(displayScope(request.scope, paths: paths))")
                             .font(.caption).foregroundStyle(.secondary)
                         Text(request.category.explanation).font(.caption).foregroundStyle(.secondary)
                     }
@@ -563,7 +563,7 @@ private struct PermissionsPane: View {
     private func row(_ grant: PermissionGrant, removable: Bool) -> some View {
         HStack {
             Label(grant.category.title, systemImage: grant.category.symbol).frame(width: 240, alignment: .leading)
-            Text(engine.paths.display(URL(fileURLWithPath: grant.scope))).foregroundStyle(.secondary).lineLimit(1)
+            Text(displayScope(grant.scope, paths: engine.paths)).foregroundStyle(.secondary).lineLimit(1)
             Spacer()
             if removable { Button("Revoke", role: .destructive) { engine.gate.grants.revoke(grant.id) } }
             else { Text("Built in").font(.caption).foregroundStyle(.tertiary) }

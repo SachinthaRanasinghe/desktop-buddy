@@ -97,7 +97,13 @@ protocol AIProvider: AnyObject {
     /// provider payloads can be replayed.
     var id: String { get }
     var displayName: String { get }
+    /// Context window in tokens when it is small enough that the engine should trim old results (local models).
+    var contextLimit: Int? { get }
     func complete(_ request: AIRequest) async throws -> AIResponse
+}
+
+extension AIProvider {
+    var contextLimit: Int? { nil }
 }
 
 /// Shared HTTP helper for provider adapters.

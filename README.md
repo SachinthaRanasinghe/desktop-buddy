@@ -62,13 +62,14 @@ He cheers you on during focus sessions, celebrates finished tasks, and reminds y
 
 ## Agent mode (new, opt-in)
 
-Bimo can also do real tasks on your Mac: organize folders, read documents, and create Word, PDF, Excel, CSV and Markdown files, with a verified report at the end.
+Bimo can also do real tasks on your Mac: organize folders, read documents, research on the web, and create Word, PDF, Excel, CSV and Markdown files, with a verified report at the end.
 
-- Off by default. Turn it on in Settings, Agent tab, and choose an AI provider (Anthropic API or any OpenAI-compatible API, such as OpenRouter, OpenAI, Ollama or LM Studio). Keys are stored in the macOS Keychain.
+- Off by default. Turn it on in Settings, Agent tab, and choose an AI provider. The default is free: a model that runs on your Mac through Ollama, with no account or key (Settings downloads it for you). Online providers also work: the Anthropic API or any OpenAI-compatible API, such as OpenRouter or OpenAI. Their keys are stored in the macOS Keychain.
 - Give a task with **⌃⌥B** from anywhere, or from the menu bar panel (Tasks…). Stop everything with **⌃⌥.**
 - Bimo asks before reading or changing your folders. Trash and anything that sends, submits, publishes or buys is asked every time.
 - Outputs and reports go to `~/Documents/Bimo/Tasks/<date> <task>/`.
-- Phase 1 works with files only. Browser, app control and Claude Code come in later phases.
+- **Web research** happens in Bimo's own Chrome profile, never your personal one. Sign in there only to sites you want Bimo to use. Bimo never types passwords or payment details, asks every time before anything that sends, submits, applies or buys, and only reads on LinkedIn. Requires Google Chrome.
+- App control and Claude Code come in later phases.
 
 See [docs/AGENT.md](docs/AGENT.md).
 
@@ -82,7 +83,7 @@ The companion works fully offline. Everything below is true whenever Agent mode 
 - It only knows how long it has been since your last input, and that the frontmost app changed. App names are never stored.
 - It needs no Accessibility, Input Monitoring or Screen Recording permission.
 
-With Agent mode on, your task requests, and the file names and text Bimo reads for them, are sent to the AI provider you chose. Bimo never reads anything outside your home folder, ~/Library, keys, `.env` files or credential folders.
+With Agent mode on and the free local model, your task requests and files stay on your Mac. With an online provider, your task requests, and the file names, file text and web pages Bimo reads for them, are sent to that provider. Websites Bimo visits see an ordinary Chrome browser with Bimo's profile. Bimo never reads anything outside your home folder, ~/Library, keys, `.env` files or credential folders.
 
 Your tasks and focus history are stored in `~/Library/Application Support/DesktopBuddy/data.json`.
 

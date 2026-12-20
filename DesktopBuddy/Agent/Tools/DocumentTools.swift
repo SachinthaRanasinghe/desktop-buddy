@@ -24,9 +24,14 @@ func parseDocContent(_ input: ToolInput) throws -> DocContent {
         var block = DocContent.Block(kind: kind)
         block.text = raw["text"]?.stringValue ?? ""
         block.level = raw["level"]?.intValue ?? 1
-        block.items = (raw["items"]?.arrayValue ?? []).compactMap(\.stringValue)
-        block.columns = (raw["columns"]?.arrayValue ?? []).compactMap(\.stringValue)
-        block.rows = (raw["rows"]?.arrayValue ?? []).map { ($0.arrayValue ?? []).map { $0.stringValue ?? "" } }
+        block.items = (raw["items"]?.arrayValue ?? []).map(CreateSpreadsheetTool.cellText).filter { !$0.isEmpty }
+        block.columns = (raw["columns"]?.arrayValue ?? []).map(CreateSpreadsheetTool.cellText)
+        block.rows = try (raw["rows"]?.arrayValue ?? []).enumerated().map { r, row in
+            guard let cells = row.arrayValue else {
+                throw ToolError.invalidInput("block \(index + 1) (table): row \(r + 1) is not a list. 'rows' must be a list of rows, each a list of cells, e.g. [[\"a\", \"1\"], [\"b\", \"2\"]]. Nothing was saved.")
+            }
+            return cells.map(CreateSpreadsheetTool.cellText)
+        }
         switch kind {
         case .heading, .paragraph, .quote:
             guard !block.text.isEmpty else { throw ToolError.invalidInput("block \(index + 1) (\(kindText)) needs 'text'") }
@@ -143,10 +148,35 @@ struct CreateSpreadsheetTool: AgentTool {
     private func sheets(_ input: ToolInput) throws -> [SheetContent] {
         let raw = try input.array("sheets")
         guard !raw.isEmpty else { throw ToolError.invalidInput("at least one sheet is needed") }
-        return raw.enumerated().map { index, s in
-            SheetContent(name: s["name"]?.stringValue ?? "Sheet\(index + 1)",
-                         columns: (s["columns"]?.arrayValue ?? []).compactMap(\.stringValue),
-                         rows: (s["rows"]?.arrayValue ?? []).map { ($0.arrayValue ?? []).map { $0.stringValue ?? "" } })
+        return try raw.enumerated().map { index, s in
+            let name = s["name"]?.stringValue ?? "Sheet\(index + 1)"
+            let columns = (s["columns"]?.arrayValue ?? []).map(Self.cellText)
+            guard let rawRows = s["rows"]?.arrayValue else { throw ToolError.invalidInput("sheet “\(name)”: 'rows' must be a list of rows") }
+            // Each row must itself be a list. A flat list of values is refused rather than guessed at.
+            let rows: [[String]] = try rawRows.enumerated().map { r, row in
+                guard let cells = row.arrayValue else {
+                    throw ToolError.invalidInput("""
+                    sheet “\(name)”: row \(r + 1) is not a list. 'rows' must be a list of rows, each row a list of cells, \
+                    e.g. [["a.pdf", "1001"], ["b.pdf", "1002"]]. Nothing was saved; send it again in that shape.
+                    """)
+                }
+                return cells.map(Self.cellText)
+            }
+            if let blank = rows.firstIndex(where: { $0.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty } }) {
+                throw ToolError.invalidInput("sheet “\(name)”: row \(blank + 1) is empty. Nothing was saved; leave out empty rows.")
+            }
+            return SheetContent(name: name, columns: columns, rows: rows)
+        }
+    }
+
+    /// Cell values as text; numbers and true/false are kept, not dropped.
+    static func cellText(_ value: JSONValue) -> String {
+        switch value {
+        case .string(let s): s
+        case .number(let n): n == n.rounded() && abs(n) < 1e15 ? String(Int64(n)) : String(n)
+        case .bool(let b): b ? "true" : "false"
+        case .null: ""
+        default: value.jsonString
         }
     }
     func alreadyDone(_ input: ToolInput, _ context: ToolContext) -> Bool? {

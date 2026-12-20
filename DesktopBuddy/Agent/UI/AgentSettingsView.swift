@@ -8,6 +8,10 @@ struct AgentSettingsView: View {
     @State private var keyStatus = ""
     @State private var testStatus = ""
     @State private var testing = false
+    @State private var browserStatus = ""
+    @State private var localModels: [String]?
+    @State private var pullProgress: Double?
+    @State private var pullStatus = ""
 
     init(controller: AgentController) {
         self.controller = controller
@@ -20,9 +24,9 @@ struct AgentSettingsView: View {
                 Toggle("Let Bimo do tasks on this Mac", isOn: Binding(get: { settings.enabled },
                                                                     set: { controller.setEnabled($0) }))
                 Text("""
-                Off by default. When on, Bimo sends your task requests (and the file names and text Bimo reads for them) \
-                to the AI provider below, and works on files only after you approve. Turning it off stops all agent work; \
-                the companion itself never needs it.
+                Off by default. When on, Bimo works on files and websites only after you approve. With the free local \
+                model, your requests and files never leave this Mac; with an online provider they are sent to it. \
+                Turning it off stops all agent work; the companion itself never needs it.
                 """).font(.caption).foregroundStyle(.secondary)
                 if settings.enabled {
                     Button("Open Bimo's Tasks…") { controller.showWindow() }
@@ -33,13 +37,18 @@ struct AgentSettingsView: View {
                 Picker("Provider", selection: Binding(get: { settings.providerKind }, set: { settings.selectProvider($0); refreshKeyStatus() })) {
                     ForEach(AIProviderKind.allCases) { Text($0.title).tag($0) }
                 }
-                TextField("Model", text: $settings.model, prompt: Text(settings.providerKind == .anthropic ? "claude-opus-5-5" : "e.g. anthropic/claude-opus-5.5 or llama3.1"))
+                if settings.providerKind == .ollama {
+                    localModelRows
+                } else {
+                    TextField("Model", text: $settings.model, prompt: Text(settings.providerKind == .anthropic ? "claude-opus-5-5" : "e.g. anthropic/claude-opus-5.5"))
+                }
                 TextField("Base URL", text: $settings.baseURL)
                 if settings.providerKind == .anthropic {
                     Picker("Reasoning effort", selection: $settings.effort) {
                         ForEach(["low", "medium", "high", "xhigh", "max"], id: \.self) { Text($0).tag($0) }
                     }
                 }
+                if settings.providerKind.needsKey {
                 HStack {
                     SecureField("API key", text: $keyDraft, prompt: Text(settings.apiKey == nil ? "Paste your key" : "Saved — paste to replace"))
                     Button("Save") {
@@ -51,12 +60,43 @@ struct AgentSettingsView: View {
                     }
                 }
                 if !keyStatus.isEmpty { Text(keyStatus).font(.caption).foregroundStyle(.secondary) }
+                }
                 HStack {
                     Button(testing ? "Testing…" : "Test Connection") { test() }.disabled(testing)
                     Text(testStatus).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                 }
             } header: { Text("AI provider") } footer: {
-                Text("Any provider works through the same interface. Keys are stored only in your macOS Keychain. Local servers such as Ollama (http://localhost:11434/v1) need no key. Claude Code, used later for building software, has its own separate sign-in and billing.")
+                Text("The free local model costs nothing and needs no account; it is slower and less capable than large online models, so check its reports carefully. Online providers work through the same interface; their keys are stored only in your macOS Keychain. Claude Code, used later for building software, has its own separate sign-in and billing.")
+            }
+
+            Section {
+                if ChromeLauncher.isChromeInstalled {
+                    Toggle("Let Bimo use the web", isOn: Binding(get: { settings.webEnabled },
+                                                                 set: { settings.webEnabled = $0; controller.browserSettingsChanged() }))
+                    Toggle("Show Bimo's browser window while it works", isOn: Binding(get: { settings.browserShowsWindow },
+                                                                                      set: { settings.browserShowsWindow = $0; controller.browserSettingsChanged() }))
+                    HStack {
+                        Button("Open Bimo's Browser to Sign In…") {
+                            browserStatus = "Opening…"
+                            Task { browserStatus = await controller.openBrowserForSignIn() ?? "Opened. Sign in to the sites you want Bimo to use, then close the tab." }
+                        }.disabled(!settings.enabled)
+                        Button("Show Profile Folder") {
+                            let folder = ChromeLauncher.defaultProfileFolder()
+                            NSWorkspace.shared.open(FileManager.default.fileExists(atPath: folder.path) ? folder : folder.deletingLastPathComponent())
+                        }
+                    }
+                    if !browserStatus.isEmpty { Text(browserStatus).font(.caption).foregroundStyle(.secondary) }
+                } else {
+                    Text("Bimo's browser needs Google Chrome. Install it from google.com/chrome to let Bimo research on the web.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } header: { Text("Browser") } footer: {
+                Text("""
+                Bimo uses its own Chrome profile, separate from yours: it cannot see your personal Chrome's tabs, history, \
+                passwords or sign-ins. Sign in there only to sites you want Bimo to use. Bimo never types passwords or \
+                payment details, asks you before anything that sends, submits or buys, and only reads on LinkedIn. \
+                With the window off, Chrome still runs normally but hidden; show it from the Dock any time. The setting applies the next time Bimo's browser starts.
+                """)
             }
 
             Section("Limits per task") {
@@ -84,6 +124,75 @@ struct AgentSettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear(perform: refreshKeyStatus)
+        .task(id: settings.providerKind) { await refreshLocalModels() }
+    }
+
+    /// Model choice and download for the free local option.
+    @ViewBuilder private var localModelRows: some View {
+        if !OllamaClient.isInstalled && localModels == nil {
+            LabeledContent("Ollama") {
+                Link("Get Ollama (free)…", destination: URL(string: "https://ollama.com/download")!)
+            }
+            Text("Ollama runs AI models on your Mac. Install it, open it once, then come back here.")
+                .font(.caption).foregroundStyle(.secondary)
+        } else if localModels == nil {
+            LabeledContent("Ollama") {
+                HStack {
+                    Text("Not running").foregroundStyle(.secondary)
+                    Button("Open Ollama") {
+                        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/Ollama.app"),
+                                                           configuration: NSWorkspace.OpenConfiguration())
+                        Task { try? await Task.sleep(for: .seconds(3)); await refreshLocalModels() }
+                    }
+                    Button("Check Again") { Task { await refreshLocalModels() } }
+                }
+            }
+        } else if let models = localModels {
+            if models.isEmpty {
+                LabeledContent("Model", value: "None downloaded yet")
+            } else {
+                Picker("Model", selection: $settings.model) {
+                    ForEach(models.contains(settings.model) ? models : models + [settings.model], id: \.self) { Text($0).tag($0) }
+                }
+            }
+            if !models.contains(OllamaClient.recommendedModel) {
+                HStack {
+                    Button(pullProgress == nil ? "Download \(OllamaClient.recommendedModel) (\(OllamaClient.recommendedSize))" : "Downloading…") {
+                        download(OllamaClient.recommendedModel)
+                    }.disabled(pullProgress != nil)
+                    if let pullProgress { ProgressView(value: pullProgress).frame(width: 140) }
+                }
+                Text(pullStatus.isEmpty ? "Recommended: small enough for 8 GB Macs and able to use Bimo's tools." : pullStatus)
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func refreshLocalModels() async {
+        guard settings.providerKind == .ollama else { return }
+        localModels = await OllamaClient.installedModels(baseURL: settings.baseURL)
+        if let models = localModels, !models.isEmpty, !models.contains(settings.model) {
+            settings.model = models.contains(OllamaClient.recommendedModel) ? OllamaClient.recommendedModel : models[0]
+        }
+    }
+
+    private func download(_ model: String) {
+        pullProgress = 0
+        pullStatus = "Starting the download…"
+        Task {
+            do {
+                try await OllamaClient.pull(model, baseURL: settings.baseURL) { fraction, status in
+                    pullProgress = fraction
+                    pullStatus = "\(status) \(Int(fraction * 100))%"
+                }
+                pullStatus = "Downloaded."
+                settings.model = model
+            } catch {
+                pullStatus = error.localizedDescription
+            }
+            pullProgress = nil
+            await refreshLocalModels()
+        }
     }
 
     private func refreshKeyStatus() {

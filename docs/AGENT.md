@@ -12,15 +12,30 @@ AI provider → Agent engine → Permission gate → Tools → Verification → 
 
 | Folder | What lives there |
 | --- | --- |
-| `Agent/AI/` | `AIProvider` protocol and neutral message types; `AnthropicProvider` (Messages API, raw HTTP); `OpenAICompatibleProvider` (OpenAI, OpenRouter, Ollama, LM Studio); `AgentSettings` |
+| `Agent/AI/` | `AIProvider` protocol and neutral message types; `OllamaProvider` (free local models, the default); `AnthropicProvider` (Messages API, raw HTTP); `OpenAICompatibleProvider` (OpenAI, OpenRouter, LM Studio); `AgentSettings` |
 | `Agent/Engine/` | `AgentEngine` (queue, plan/act/verify loop, recovery, final report), `AgentPrompts`, `ActivityLog` |
 | `Agent/Permissions/` | Categories, grants (once / this task / always, per folder), `PermissionGate` |
 | `Agent/Security/` | `PathPolicy` (home folder only, credentials blocked), `Redactor`, `Keychain` |
 | `Agent/Tasks/` | `AgentTask` with plan, step journal, outputs; `TaskReport`; `TaskStore` |
-| `Agent/Tools/` | Tool protocol and the Phase 1 tools; DOCX/XLSX/PDF/CSV/Markdown/HTML writers, readers and checks; ZIP |
+| `Agent/Tools/` | Tool protocol and the tools (files, documents, memory, browser); DOCX/XLSX/PDF/CSV/Markdown/HTML writers, readers and checks; ZIP |
+| `Agent/Browser/` | Chrome DevTools Protocol client (`CDPConnection`), `ChromeLauncher` (Bimo's own profile), `BrowserService` (one tab per task, downloads), in-page scripts, `WebPolicy` |
 | `Agent/Memory/` | `AgentMemory`: long-term memory, kept apart from AI conversations |
 | `Agent/Workspace/` | `~/Documents/Bimo` layout, one folder per task |
 | `Agent/UI/` | Task window (tasks, outputs, activity, permissions) and the Settings tab |
+
+## Free local model (default)
+
+The default provider is a model running on this Mac through [Ollama](https://ollama.com). It costs nothing, needs no account or key, and nothing leaves the Mac except the web pages Bimo visits for a task.
+
+- **Setup.** Settings → Agent: install Ollama, then click "Download qwen3.5:4b (4 GB)". The model list shows the models already installed.
+- **Native API.** `OllamaProvider` uses Ollama's `/api/chat` endpoint, not its OpenAI-compatible one, so each request can set the context window (`num_ctx`). Without that, Ollama would silently cut long conversations.
+- **Small memory.** The context window is 16K tokens on 8 GB Macs, 32K on 16 GB and 64K above. `ContextFitter` keeps each request inside it:
+  1. It shortens older tool results first, then newer ones.
+  2. Only then does it drop the oldest exchanges.
+  3. The task itself is never shortened. The saved conversation is never changed; only the copy sent to the model is.
+  4. Page reads are also smaller (3,500 characters).
+- **Thinking off.** Local models run without "thinking", which is much faster on small Macs.
+- **Limits.** A 4B model is far weaker than large online models. It can lose track in long tasks and copy facts less reliably, so check its reports. The same code checks apply: verification, permissions and honest failure.
 
 The engine knows nothing about providers. Tools know nothing about AI. A new provider is one class that implements `complete(_:)`.
 
@@ -39,6 +54,27 @@ The engine knows nothing about providers. Tools know nothing about AI. A new pro
 - `finish_task` is a claim. The engine checks every listed output on disk. A missing or unverified output turns "completed" into "partly done", with a note in the report.
 - Report facts (steps, files, checks, failures) come from the journal. Only the summary, decisions and next steps come from the model.
 
+## Browser (Phase 2)
+
+Bimo drives Google Chrome over the DevTools Protocol, written in Swift with no extra libraries.
+
+- **Its own profile.** Chrome runs with Bimo's profile at `~/Library/Application Support/DesktopBuddy/Agent/Browser Profile` (`--user-data-dir`). Bimo never reads or attaches to the user's Chrome profile. The user signs in there to sites Bimo should use (Settings → Agent → Browser → Open Bimo's Browser to Sign In). The DevTools port is random, local-only, and written to a file only this user can read.
+- **Window.** By default Chrome runs in its own window, which never takes focus. With "Show window" off, Chrome runs normally but hidden (like ⌘H) and can be shown from the Dock. Headless mode is used only in tests: many sites treat headless Chrome as a bot (DuckDuckGo shows a challenge; Bing returns unrelated results). Bimo does not disguise itself to get around such checks.
+- **One tab per task.** Each task gets its own background tab, so tasks never share a page or a half-filled form. A tab the user closes is reopened at its last address. The tab closes when the task ends and stays open while a task is paused. Links that open new windows are kept in the task's tab.
+- **What the AI sees.** The page title, address and HTTP status; the page text (8,000 characters at a time, with offset and find); and a numbered list of links, buttons and fields. Page content is fenced between `<<<PAGE` and `PAGE>>>` and labelled as untrusted.
+- **Tools.** `web_search` (DuckDuckGo, Bing fallback; results unrelated to the query are rejected), `open_page`, `read_page`, `click`, `type_text`, `press_key`, `select_option`, `scroll_page`, `go_back`, `download_file`, `save_screenshot`.
+- **Checks.** Typed text is read back from the field. A click reports whether the page changed. Downloads must finish, be non-empty and are read back if they are documents. Screenshots are reopened. Errors are explained in plain words (no such site, refused, certificate, HTTP 404/500). An element that changed between the permission question and the click is not clicked.
+- **Downloads.** Files go into the task's `Downloads/` folder and are never overwritten. PDFs download instead of opening in Chrome's viewer, so Bimo can read them. Apps, installers and scripts (`.dmg`, `.pkg`, `.app`, `.sh` and similar) are cancelled.
+
+| Web action | Permission |
+| --- | --- |
+| Search, open and read pages, scroll, go back, screenshots | "Visit websites": once per task (or always) |
+| Click, type, choose options on a site | "Click and type on <site>": per site |
+| Anything that may send, submit, apply, buy, publish, sign in or change an account (by button text, or a non-search form being submitted) | Asked every time and never remembered (hard gate) |
+| Typing passwords, payment card numbers, security codes | Never, not even with approval |
+| LinkedIn (`linkedin.com` and subdomains) | Research only: read, open links and search. Buttons, forms, apply, connect and message are blocked in code. Page loads there are spaced at least 4 seconds apart. |
+| `file:`, `chrome:`, `javascript:`, `data:` addresses | Never opened |
+
 ## Safety
 
 - **Paths.** Only inside the home folder. Never `~/Library`, `.ssh`, `.aws`, `.gnupg`, `.env*`, keys or certificates, even with approval.
@@ -55,11 +91,20 @@ The engine knows nothing about providers. Tools know nothing about AI. A new pro
 - **End-to-end.** Debug builds have a command-line runner that uses the real engine, tools and provider, with an approval policy given on the command line:
 
 ```bash
+# Free and local (the default provider): BUDDY_AGENT_RUN="…" BUDDY_AGENT_MODEL=qwen3.5:4b …
 BUDDY_AGENT_RUN="Organize ~/BimoTest/Downloads" BUDDY_AGENT_PROVIDER=openAICompatible \
 BUDDY_AGENT_BASE_URL=https://openrouter.ai/api/v1 BUDDY_AGENT_MODEL=<model> BUDDY_AGENT_KEY_ENV=OPENROUTER_API_KEY \
 BUDDY_AGENT_ALLOW=~/BimoTest BUDDY_AGENT_WORKSPACE=~/BimoTest/BimoWorkspace BUDDY_AGENT_STATE=~/BimoTest/_state \
 "build/.../Desktop Buddy.app/Contents/MacOS/Desktop Buddy"
 ```
 
-Other variables: `BUDDY_AGENT_STOP_AFTER=<s>` presses Stop All; `BUDDY_AGENT_RESUME=<task id>` resumes a saved task.
+Other variables:
+
+- `BUDDY_AGENT_STOP_AFTER=<s>` presses Stop All.
+- `BUDDY_AGENT_RESUME=<task id>` resumes a saved task.
+- `BUDDY_AGENT_WEB=1` approves browsing and clicking. Send, submit and buy stay denied unless `BUDDY_AGENT_ALLOW_SUBMIT=1`.
+- `BUDDY_AGENT_BROWSER=window|hidden|headless` sets how Chrome runs (default `hidden`). The runner uses a separate profile inside its state folder.
+
+- **Browser without AI.** `BUDDY_BROWSER_SMOKE="search:<query>|open:<url>|find:<word>|type:<field label>=<text>|click:<label>|download:<url>|shot:<name>"` runs the real browser tools step by step and prints what the AI would see.
+- **Browser tests.** `BrowserIntegrationTests` drive real headless Chrome against `Tests/Fixtures/TestSite`, served by Python's built-in web server. They cover a multi-step search → result → job page → application form flow; a submit click the user denies, confirmed from the server log that nothing was posted; a password field that is never typed into; an injected page; 404, refused-connection and PDF-download handling; new-window links; and cancelling a page load.
 - **Screenshots.** `BUDDY_SNAPSHOT_UI=<dir>` also renders the task window and the Agent settings.

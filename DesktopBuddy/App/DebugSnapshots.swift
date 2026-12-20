@@ -74,7 +74,9 @@ enum DebugSnapshots {
             write(other, size: CGSize(width: 1000, height: 600), to: url.appendingPathComponent("agent-\(tab.rawValue).png"))
         }
         let settings = SettingsView(coordinator: coordinator, agent: agent, section: .agent).background(Color(nsColor: .windowBackgroundColor))
-        write(settings, size: CGSize(width: 520, height: 600), to: url.appendingPathComponent("agent-settings.png"))
+        write(settings, size: CGSize(width: 560, height: 1250), to: url.appendingPathComponent("agent-settings.png"))
+        let agentSettings = AgentSettingsView(controller: agent).frame(width: 520, height: 1500).background(Color(nsColor: .windowBackgroundColor))
+        write(agentSettings, size: CGSize(width: 520, height: 1500), to: url.appendingPathComponent("agent-settings-full.png"))
         gate.denyAll(taskID: waiting.id)
     }
 

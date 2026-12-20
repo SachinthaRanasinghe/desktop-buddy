@@ -37,8 +37,11 @@ final class AgentSandbox {
     var prompts: [PermissionPrompt] = []
     var decision: PermissionDecision? = .allowForTask
 
+    /// Overrides `decision` per prompt when set.
+    var decide: ((PermissionPrompt) -> PermissionDecision)?
+
     init(script: [ScriptedProvider.Step], budget: TaskBudget = TaskBudget(maxToolCalls: 50, maxTokens: 1_000_000),
-         autoAnswer: Bool = true) throws {
+         autoAnswer: Bool = true, browser: BrowserService? = nil) throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("bimo-tests-\(UUID().uuidString)")
         home = base.appendingPathComponent("home")
         support = base.appendingPathComponent("support")
@@ -55,12 +58,13 @@ final class AgentSandbox {
         engine = AgentEngine(store: TaskStore(root: support.appendingPathComponent("tasks")), gate: gate,
                              log: ActivityLog(fileURL: support.appendingPathComponent("activity.jsonl")),
                              memory: AgentMemory(fileURL: support.appendingPathComponent("memory.json")),
-                             workspace: workspace, paths: paths,
+                             workspace: workspace, paths: paths, browser: browser,
                              makeProvider: { provider }, currentBudget: { budget })
         engine.retryDelays = [0, 0, 0]
         if autoAnswer {
             gate.autoResponder = { [weak self] prompt in
                 self?.prompts.append(prompt)
+                if let decide = self?.decide { return decide(prompt) }
                 return self?.decision ?? .deny
             }
         }

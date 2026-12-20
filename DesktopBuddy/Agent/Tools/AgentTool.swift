@@ -61,6 +61,8 @@ struct ToolResult {
     var modifiedPaths: [String] = []
     var verification: String?
     var control: ToolControl?
+    /// Web addresses this step visited (for the report).
+    var websites: [String] = []
 
     static func error(_ message: String) -> ToolResult { ToolResult(forModel: message, isError: true) }
 }
@@ -72,6 +74,9 @@ struct ToolContext {
     let paths: PathPolicy
     let workspace: AgentWorkspace
     let memory: AgentMemory
+    var browser: BrowserService? = nil
+    /// Smaller page reads for models with small context windows (local models).
+    var compactPages = false
 
     func resolve(_ raw: String) throws -> URL { try paths.resolve(raw, relativeTo: outputFolder) }
     func display(_ url: URL) -> String { paths.display(url) }
@@ -87,7 +92,8 @@ protocol AgentTool {
     var isMutating: Bool { get }
     /// One plain sentence for people ("Move 3 files into Invoices").
     func summary(_ input: ToolInput, _ context: ToolContext) -> String
-    func permissions(_ input: ToolInput, _ context: ToolContext) throws -> [PermissionRequest]
+    /// May look at the world (for example the element a click would hit) to describe exactly what would happen.
+    func permissions(_ input: ToolInput, _ context: ToolContext) async throws -> [PermissionRequest]
     /// For recovery: has this exact operation already happened? `nil` means it cannot be told.
     func alreadyDone(_ input: ToolInput, _ context: ToolContext) -> Bool?
     func run(_ input: ToolInput, _ context: ToolContext) async throws -> ToolResult
@@ -107,7 +113,7 @@ func permissionScope(for url: URL) -> String {
     return url.deletingLastPathComponent().path
 }
 
-/// The set of tools available in Phase 1.
+/// The tools Bimo can use.
 enum ToolRegistry {
     static func phase1() -> [AgentTool] {
         [SetPlanTool(), ReportProgressTool(), FinishTaskTool(),
@@ -116,4 +122,12 @@ enum ToolRegistry {
          CreateDocumentTool(), CreateSpreadsheetTool(), OpenItemTool(),
          RememberTool(), RecallTool(), CheckKnownTool()]
     }
+
+    /// Phase 2 adds the browser.
+    static func browser() -> [AgentTool] {
+        [WebSearchTool(), OpenPageTool(), ReadPageTool(), ClickTool(), TypeTextTool(), PressKeyTool(), SelectOptionTool(),
+         ScrollPageTool(), GoBackTool(), DownloadFileTool(), SaveScreenshotTool()]
+    }
+
+    static let browserToolNames: Set<String> = Set(browser().map(\.name))
 }
