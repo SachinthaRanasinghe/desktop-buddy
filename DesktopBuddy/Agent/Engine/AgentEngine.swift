@@ -215,6 +215,7 @@ final class AgentEngine {
         store.saveConversation(conversation, for: id)
 
         var nudges = 0
+        var repeatsSkipped = 0
         do {
             while true {
                 try Task.checkCancellation()
@@ -269,6 +270,13 @@ final class AgentEngine {
                         results.append(AIToolResult(toolCallID: call.id, content: "Not run: the task was already finished.", isError: true))
                         continue
                     }
+                    if let earlier = repeatedLookup(call, taskID: id) {
+                        // Small models forget results that were shortened to fit their memory and search again forever.
+                        repeatsSkipped += 1
+                        log.add(.step, "Skipped a repeated \(call.name) (same as step \(earlier))", task: id)
+                        results.append(AIToolResult(toolCallID: call.id, content: AgentPrompts.repeated(call.name, step: earlier), isError: true))
+                        continue
+                    }
                     let (result, control) = try await execute(call, taskID: id)
                     results.append(result)
                     if case .finish(let c) = control { claim = c }
@@ -278,6 +286,13 @@ final class AgentEngine {
 
                 if let claim {
                     finalize(id, claim: claim, notes: [])
+                    return
+                }
+                if repeatsSkipped >= Self.maxRepeats {
+                    finalize(id, claim: FinishClaim(outcome: .failed, summary: "Bimo kept repeating the same lookups instead of making progress, so it was stopped.",
+                                                    decisions: [], nextSteps: ["Try again, give a smaller task, or choose a more capable model in Settings."],
+                                                    needsUserInput: true, outputs: []),
+                             notes: ["The AI repeated identical lookups \(repeatsSkipped) times; Bimo stopped the task rather than loop."])
                     return
                 }
             }
@@ -300,6 +315,19 @@ final class AgentEngine {
             log.add(.error, "Stopped: \(error.localizedDescription)", task: id)
             if let t = self.task(id) { onEvent?(.stopped(t)) }
         }
+    }
+
+    /// Pure lookups whose result does not change unless something else changed.
+    static let lookupTools: Set<String> = ["web_search", "open_page", "read_file", "recall"]
+    static let maxRepeats = 6
+
+    /// The step number of an identical earlier lookup, when nothing has changed since then.
+    private func repeatedLookup(_ call: AIToolCall, taskID: UUID) -> Int? {
+        guard Self.lookupTools.contains(call.name), let steps = task(taskID)?.steps else { return nil }
+        let input = redacted(call.input)
+        guard let index = steps.lastIndex(where: { $0.tool == call.name && $0.input == input && $0.state == .succeeded }) else { return nil }
+        let changedSince = steps[(index + 1)...].contains { $0.mutating && $0.state == .succeeded }
+        return changedSince ? nil : index + 1
     }
 
     /// Calls the provider, retrying network hiccups, rate limits and server errors.

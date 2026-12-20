@@ -115,3 +115,43 @@ import Testing
         #expect(throws: ToolError.self) { try parseDocContent(input) }
     }
 }
+
+/// Found with the 2B local model: it repeated the same five searches 40 times without opening a page.
+@MainActor @Suite(.serialized) struct RepeatedLookupTests {
+    @Test func identicalLookupsAreSkippedThenTheTaskStopsHonestly() async throws {
+        let read = ScriptedProvider.call("read_file", ["path": "~/notes.txt"])
+        let box = try AgentSandbox(script: [
+            ScriptedProvider.call("set_plan", ["understanding": "Read notes", "steps": ["Read"]]),
+            read,
+            { request in
+                // The second identical read is not run; the model is told why.
+                return try read(request)
+            },
+        ] + Array(repeating: read, count: 8))
+        try box.file("notes.txt", "hello")
+        let task = try await box.run("Read my notes")
+        #expect(task.status == .failed)
+        #expect(task.steps.filter { $0.tool == "read_file" }.count == 1)   // only the first one really ran
+        #expect(task.report?.summary.contains("repeating") == true)
+    }
+
+    @Test func aRepeatAfterAChangeIsAllowed() async throws {
+        let list = ScriptedProvider.call("read_file", ["path": "~/a.txt"])
+        let box = try AgentSandbox(script: [
+            ScriptedProvider.call("set_plan", ["understanding": "x", "steps": ["x"]]),
+            list,
+            ScriptedProvider.call("create_folder", ["path": "~/New"]),
+            { request in
+                #expect(request.messages.last?.toolResults.first?.isError == false)
+                return try list(request)
+            },
+            { request in
+                #expect(request.messages.last?.toolResults.first?.content.contains("Not run") == false)
+                return try ScriptedProvider.call("finish_task", ["outcome": "completed", "summary": "Done.", "outputs": []])(request)
+            },
+        ])
+        try box.file("a.txt", "a")
+        let task = try await box.run("Read a.txt, make a folder, read it again")
+        #expect(task.steps.filter { $0.tool == "read_file" }.count == 2)
+    }
+}

@@ -12,12 +12,16 @@ Built:
   - Spreadsheet and document tables silently turned malformed rows into blank rows, and the check still passed. They now refuse wrong shapes and blank rows, keep numbers, and verify the cell text when reading back.
   - A Chrome launch that times out now closes the Chrome it started. The wait is 45 seconds.
   - Out-of-memory errors from Ollama give a plain message.
-- 119 tests pass.
+- 121 tests pass.
 
 Verified with the real local model (M1, 8 GB):
 - Invoice task, run 1: completed in 6 min, but found the bugs above. It wrote an empty spreadsheet (now refused) and moved a boarding pass with the invoices (a model mistake).
 - Invoice task, run 2 (with the fixes): the model got the error and fixed its rows. The spreadsheet has all 4 invoices with correct numbers, companies, dates and totals, and the boarding pass was left alone. But it saved the Invoices folder in Bimo's workspace instead of Downloads as asked, and still said "completed". It took 22 min.
 - 5-company research to PDF: 5 searches and 5 Wikipedia pages read in about 35 min, then Ollama ran out of GPU memory, with Chrome open on 8 GB. The task was correctly marked Interrupted. A resumed run was stopped by the system for low memory. **Not completed.**
+
+- 2B model (`qwen3.5:2b-q4_K_M`, 1.9 GB), same research task. It is faster but not able enough:
+  - Run 1: it repeated the same 5 searches 40 times and never opened a page. This led to a new engine guard: an identical lookup with nothing changed since is not run again, and after 6 repeats the task stops as Failed.
+  - Run 2 (with the guard): 30 searches in 8 minutes, often reworded and including wrong guesses such as "Figma founded 2018". It never opened a page or wrote the PDF. The guard stopped it, and the report honestly says Failed.
 
 Conclusion: the free local model works for short file tasks, slowly, and needs its results checked. On an 8 GB Mac, long web tasks with Chrome open run out of memory. They need 16 GB or more, a smaller model (less accurate) or an online model.
 
@@ -152,7 +156,7 @@ Agent mode Phase 1 (foundation) is done and committed. Phase 2 (browser) is buil
 ## Build status
 
 - Debug and Release builds: passing, 0 compiler warnings (Xcode 27.2, Swift 6 language mode)
-- Unit tests: 119 passing in 24 suites (Swift Testing), 6 of them drive real headless Chrome
+- Unit tests: 121 passing in 25 suites (Swift Testing), 6 of them drive real headless Chrome
 - Tested on: Apple Silicon, macOS 27
 - Measured: about 5% CPU and about 73 MB memory when idle; about 3% while napping
 

@@ -109,4 +109,13 @@ enum AgentPrompts {
 
     static let nudge = "Continue the task using the tools. When everything is done and checked, call finish_task."
     static let cutOff = "Your last reply was cut off because it was too long. Continue, using smaller tool calls."
+
+    static func repeated(_ tool: String, step: Int) -> String {
+        """
+        Not run: you already ran \(tool) with exactly this input (step \(step)) and nothing has changed since. \
+        Its result is earlier in this conversation (it may have been shortened to save memory). \
+        Do not repeat it. Use what you already found, take a different next step, \
+        or if you have enough, create the requested output and call finish_task.
+        """
+    }
 }
