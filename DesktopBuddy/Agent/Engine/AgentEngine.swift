@@ -230,11 +230,14 @@ final class AgentEngine {
                 }
 
                 var sent = conversation
+                let small = (provider.contextLimit ?? .max) <= 32_768
+                let system = AgentPrompts.system(compact: small)
+                let specs = small ? toolSpecs.map(\.compact) : toolSpecs
                 if let limit = provider.contextLimit {
-                    sent = ContextFitter.fit(conversation, contextTokens: limit, system: AgentPrompts.system, tools: toolSpecs,
+                    sent = ContextFitter.fit(conversation, contextTokens: limit, system: system, tools: specs,
                                             reserveForReply: OllamaProvider.replyTokens)
                 }
-                let response = try await complete(provider, AIRequest(system: AgentPrompts.system, messages: sent, tools: toolSpecs), taskID: id)
+                let response = try await complete(provider, AIRequest(system: system, messages: sent, tools: specs), taskID: id)
                 update(id) { $0.usage = $0.usage + response.usage }
                 conversation.append(response.message)
                 store.saveConversation(conversation, for: id)
@@ -359,7 +362,8 @@ final class AgentEngine {
         let input = ToolInput(raw: call.input)
         let context = ToolContext(taskID: taskID, outputFolder: URL(fileURLWithPath: task.outputFolder), paths: paths,
                                   workspace: workspace, memory: memory, browser: browser,
-                                  compactPages: (currentContextLimit ?? .max) <= 32_768)
+                                  compactPages: (currentContextLimit ?? .max) <= 32_768,
+                                  visitedPages: task.visitedSites ?? [])
         let summary = Redactor.redact(tool.summary(input, context))
 
         var step = TaskStep(toolCallID: call.id, tool: call.name, summary: summary, input: redacted(call.input),
@@ -518,7 +522,8 @@ final class AgentEngine {
             // The app stopped in the middle of this step. Look at the disk instead of guessing.
             let context = ToolContext(taskID: taskID, outputFolder: URL(fileURLWithPath: task.outputFolder), paths: paths,
                                       workspace: workspace, memory: memory, browser: browser,
-                                  compactPages: (currentContextLimit ?? .max) <= 32_768)
+                                  compactPages: (currentContextLimit ?? .max) <= 32_768,
+                                  visitedPages: task.visitedSites ?? [])
             let done = tools[call.name]?.alreadyDone(ToolInput(raw: call.input), context)
             var updated = step
             updated.endedAt = .now
@@ -661,7 +666,11 @@ final class AgentEngine {
     /// Saves report.md in the task folder and checks it was written.
     private func writeReport(_ id: UUID) {
         guard var task = task(id), var report = task.report else { return }
-        let url = URL(fileURLWithPath: task.outputFolder).appendingPathComponent("Report.md")
+        // Never write over a file the task itself produced (models like to call their own output "Report.md").
+        let folder = URL(fileURLWithPath: task.outputFolder)
+        let taken = Set(task.outputs.filter { $0.kind != .report }.map { URL(fileURLWithPath: $0.path).standardizedFileURL.path })
+        var url = folder.appendingPathComponent("Report.md")
+        if taken.contains(url.standardizedFileURL.path) { url = folder.appendingPathComponent("Bimo task report.md") }
         let markdown = report.markdown(title: "Bimo task report: \(task.title)") { self.paths.display(URL(fileURLWithPath: $0)) }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

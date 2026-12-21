@@ -19,7 +19,8 @@ func parseDocContent(_ input: ToolInput) throws -> DocContent {
     var blocks: [DocContent.Block] = []
     for (index, raw) in try input.array("blocks").enumerated() {
         guard let kindText = raw["type"]?.stringValue, let kind = DocContent.Block.Kind(rawValue: kindText) else {
-            throw ToolError.invalidInput("block \(index + 1) has an unknown type")
+            throw ToolError.invalidInput("block \(index + 1) has an unknown type \"\(raw["type"]?.stringValue ?? "")\". "
+                + "Use one of: heading, paragraph, bullets, numbered, table, quote, divider.")
         }
         var block = DocContent.Block(kind: kind)
         block.text = raw["text"]?.stringValue ?? ""
@@ -41,9 +42,71 @@ func parseDocContent(_ input: ToolInput) throws -> DocContent {
             guard !block.rows.isEmpty || !block.columns.isEmpty else { throw ToolError.invalidInput("block \(index + 1) (table) needs 'rows'") }
         case .divider: break
         }
-        blocks.append(block)
+        if kind == .paragraph, let split = splitPipeTable(block.text) { blocks += split } else { blocks.append(block) }
     }
     return DocContent(title: title, subtitle: input.optionalString("subtitle"), blocks: blocks)
+}
+
+/// Small models often write a Markdown table ("| a | b |") inside a paragraph. Turn it into a real table block,
+/// keeping any text before and after it as paragraphs. `nil` when the text has no such table.
+func splitPipeTable(_ text: String) -> [DocContent.Block]? {
+    let lines = text.components(separatedBy: .newlines)
+    func isRow(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        return t.hasPrefix("|") && t.hasSuffix("|") && t.count > 2
+    }
+    func isRule(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        return isRow(t) && t.allSatisfy { "|-: ".contains($0) }
+    }
+    func cells(_ line: String) -> [String] {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        return t.dropFirst().dropLast().components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+    guard let start = lines.firstIndex(where: isRow) else { return nil }
+    var end = start
+    while end + 1 < lines.count, isRow(lines[end + 1]) { end += 1 }
+    let tableLines = Array(lines[start...end])
+    guard tableLines.count >= 2, tableLines.contains(where: isRule) else { return nil }
+    var table = DocContent.Block(kind: .table)
+    let dataLines = tableLines.filter { !isRule($0) }
+    guard let header = dataLines.first else { return nil }
+    table.columns = cells(header)
+    table.rows = dataLines.dropFirst().map(cells)
+    var out: [DocContent.Block] = []
+    let before = lines[..<start].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    let after = lines[(end + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    if !before.isEmpty { var b = DocContent.Block(kind: .paragraph); b.text = before; out.append(b) }
+    out.append(table)
+    if !after.isEmpty {
+        if let more = splitPipeTable(after) { out += more } else { var b = DocContent.Block(kind: .paragraph); b.text = after; out.append(b) }
+    }
+    return out
+}
+
+/// Web addresses cited in a document that this task never opened. Only checked once the task has used the web.
+func unopenedSources(in doc: DocContent, visited: [String]) -> [String] {
+    guard !visited.isEmpty else { return [] }
+    func key(_ address: String) -> String {
+        var a = address.lowercased()
+        if let hash = a.firstIndex(of: "#") { a = String(a[..<hash]) }
+        for prefix in ["https://", "http://"] where a.hasPrefix(prefix) { a.removeFirst(prefix.count) }
+        if a.hasPrefix("www.") { a.removeFirst(4) }
+        while a.hasSuffix("/") { a.removeLast() }
+        return a.removingPercentEncoding ?? a
+    }
+    let seen = Set(visited.map(key))
+    guard let regex = try? NSRegularExpression(pattern: #"https?://[^\s<>()\[\]"'|]+"#) else { return [] }
+    var out: [String] = []
+    for text in doc.allText {
+        let ns = text as NSString
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            var address = ns.substring(with: match.range)
+            while let last = address.last, ".,;:".contains(last) { address.removeLast() }
+            if !seen.contains(key(address)), !out.contains(address) { out.append(address) }
+        }
+    }
+    return out
 }
 
 /// Picks the output URL and makes sure the extension matches the format.
@@ -51,12 +114,15 @@ private func documentURL(_ input: ToolInput, _ context: ToolContext, format: Str
     var url = try context.resolve(try input.string("path"))
     if url.pathExtension.lowercased() != format { url = url.deletingPathExtension().appendingPathExtension(format) }
     try context.paths.check(url)
+    try context.checkWrite(url)
     return url
 }
 
 private func checkOverwrite(_ url: URL, _ input: ToolInput, _ context: ToolContext) throws -> Bool {
     let exists = FileManager.default.fileExists(atPath: url.path)
-    if exists && !input.bool("overwrite", default: false) {
+    // Earlier attempts of this same task live in its own output folder; replacing those is not overwriting the user's files.
+    let ownDraft = PathPolicy.isInside(PathPolicy.canonical(url), folder: PathPolicy.canonical(context.outputFolder))
+    if exists && !ownDraft && !input.bool("overwrite", default: false) {
         throw ToolError.failed("\(context.display(url)) already exists. Use a different file name, or set overwrite to true if replacing it is intended.")
     }
     return exists
@@ -107,7 +173,14 @@ struct CreateDocumentTool: AgentTool {
         case "md": try Data(RichDocumentWriter.markdown(doc).utf8).write(to: url, options: .atomic)
         default: try Data(RichDocumentWriter.html(doc).utf8).write(to: url, options: .atomic)
         }
-        let check = DocumentReader.check(document: url, expecting: doc)
+        var check = DocumentReader.check(document: url, expecting: doc)
+        let unopened = unopenedSources(in: doc, visited: context.visitedPages)
+        if check.ok, !unopened.isEmpty {
+            check = FileCheck(ok: false, note: "it cites \(unopened.count) web address(es) that were never opened in this task ("
+                + unopened.prefix(3).joined(separator: ", ")
+                + "). Search snippets are not verified facts: open each source with open_page, confirm the facts, then create "
+                + "the document again (same file name), or leave out what you could not confirm")
+        }
         let output = TaskOutput(path: url.path, kind: .forFile(url), verified: check.ok, verification: check.note, createdAt: .now)
         guard check.ok else {
             return ToolResult(forModel: "Wrote \(context.display(url)) but the check FAILED: \(check.note)", isError: true,

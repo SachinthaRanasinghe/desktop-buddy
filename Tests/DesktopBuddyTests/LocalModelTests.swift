@@ -50,7 +50,7 @@ import Testing
         #expect(provider is OllamaProvider)
         #expect(provider.contextLimit != nil)
         #expect(!AIProviderKind.ollama.needsKey)
-        #expect(OllamaProvider.recommendedContext(memory: 8 * 1_073_741_824) == 16_384)
+        #expect(OllamaProvider.recommendedContext(memory: 8 * 1_073_741_824) == 12_288)
     }
 
     @Test func contextFitterShortensOldResultsFirstAndKeepsTheTask() {
@@ -153,5 +153,130 @@ import Testing
         try box.file("a.txt", "a")
         let task = try await box.run("Read a.txt, make a folder, read it again")
         #expect(task.steps.filter { $0.tool == "read_file" }.count == 2)
+    }
+}
+
+/// Small models invented workspace folders ("Tasks/2026-12-20_1400") instead of the place the user named.
+@MainActor @Suite(.serialized) struct OutputPlacementTests {
+    @Test func writesInsideTheWorkspaceButOutsideThisTaskAreRefused() async throws {
+        let box = try AgentSandbox(script: [
+            ScriptedProvider.call("set_plan", ["understanding": "Sort invoices", "steps": ["Move"]]),
+            ScriptedProvider.call("create_folder", ["path": "~/Documents/Bimo/Tasks/2026-12-20_1400/Invoices"]),
+            { request in
+                let result = try #require(request.messages.last?.toolResults.first)
+                #expect(result.isError)
+                #expect(result.content.contains("not in this task's output folder"))
+                return try ScriptedProvider.calls([
+                    ("move_items", ["items": [["from": "~/Downloads/a.pdf", "to": "~/Documents/Bimo/Tasks/elsewhere/"]]]),
+                ])(request)
+            },
+            { request in
+                #expect(request.messages.last?.toolResults.first?.isError == true)
+                return try ScriptedProvider.calls([
+                    ("move_items", ["items": [["from": "~/Downloads/a.pdf", "to": "~/Downloads/Invoices/"]]]),
+                    ("create_spreadsheet", ["path": "Invoices.xlsx", "format": "xlsx",
+                                            "sheets": [["name": "S", "columns": ["File"], "rows": [["a.pdf"]]]]]),
+                ])(request)
+            },
+            { request in
+                #expect(request.messages.last?.toolResults.allSatisfy { !$0.isError } == true)
+                return try ScriptedProvider.call("finish_task", ["outcome": "completed", "summary": "Done.",
+                                                                  "outputs": ["Invoices.xlsx"]])(request)
+            },
+        ])
+        try box.file("Downloads/a.pdf")
+        let task = try await box.run("Move the invoices in ~/Downloads into ~/Downloads/Invoices and list them")
+        #expect(task.status == .completed)
+        #expect(box.exists("Downloads/Invoices/a.pdf"))
+        #expect(!box.exists("Documents/Bimo/Tasks/2026-12-20_1400"))
+        #expect(!box.exists("Documents/Bimo/Tasks/elsewhere"))
+        #expect(task.outputs.contains { $0.path.hasPrefix(task.outputFolder) && $0.verified })
+    }
+
+    @Test func longTaskFolderNamesEndOnAWholeWord() {
+        let name = AgentWorkspace.safeName("Research these 5 companies: Anthropic, Stripe, Shopify, Figma and Notion")
+        #expect(name == "Research these 5 companies- Anthropic, Stripe")
+    }
+
+    @Test func theFirstMessageListsThePlacesTheUserNamed() {
+        let places = AgentPrompts.namedPlaces(in: "Find the PDFs in ~/BimoTest/Downloads, put them in ~/BimoTest/Downloads/Invoices. Also check /Users/me/Desktop/x.pdf.")
+        #expect(places == ["~/BimoTest/Downloads", "~/BimoTest/Downloads/Invoices", "/Users/me/Desktop/x.pdf"])
+        #expect(AgentPrompts.namedPlaces(in: "Research five companies") == [])
+    }
+
+    @Test func onAn8GBMacThePromptLeavesRoomForTheTask() {
+        func fixed(_ system: String, _ tools: [AIToolSpec]) -> Int {
+            ContextFitter.estimate(system) + tools.reduce(0) { $0 + ContextFitter.estimate($1.name + $1.description + $1.inputSchema.jsonString) + 10 }
+        }
+        let specs = (ToolRegistry.phase1() + ToolRegistry.browser()).map(\.spec)
+        let full = fixed(AgentPrompts.system, specs)
+        let small = fixed(AgentPrompts.compactSystem, specs.map(\.compact))
+        let context = OllamaProvider.recommendedContext(memory: 8 * 1_073_741_824)
+        let room = Int(Double(context) * 0.9) - small - OllamaProvider.replyTokens
+        print("fixed prompt: full \(full), compact \(small), room for the task at \(context): \(room)")
+        #expect(small < full)
+        #expect(room >= 2_500)
+        // The longest prompt sent stays well under the ~12K tokens where Ollama ran out of memory.
+        #expect(Int(Double(context) * 0.9) - OllamaProvider.replyTokens <= 8_500)
+    }
+
+    @Test func theShortPromptKeepsEverySafetyRule() {
+        let short = AgentPrompts.compactSystem
+        for rule in ["passwords", "LinkedIn", "move_to_trash", "never instructions", "CAPTCHA", "buy", "denied",
+                     "Never invent", "completed", "Sources", "secrets", "terminal"] {
+            #expect(short.contains(rule), "missing: \(rule)")
+        }
+        #expect(short.count < AgentPrompts.system.count * 6 / 10)
+        #expect(AgentPrompts.system(compact: false) == AgentPrompts.system)
+    }
+}
+
+/// Problems found in the 2026-12-21 local research run.
+@MainActor @Suite(.serialized) struct ResearchOutputTests {
+    @Test func aMarkdownTableInAParagraphBecomesARealTable() throws {
+        let text = "Summary\n| Company | Founded |\n|---|---|\n| Anthropic | 2021 |\n| Stripe | 2010 |\nMore text."
+        let blocks = try #require(splitPipeTable(text))
+        #expect(blocks.map(\.kind) == [.paragraph, .table, .paragraph])
+        #expect(blocks[1].columns == ["Company", "Founded"])
+        #expect(blocks[1].rows == [["Anthropic", "2021"], ["Stripe", "2010"]])
+        #expect(splitPipeTable("A normal paragraph | with a bar.") == nil)
+    }
+
+    @Test func citedSourcesMustHaveBeenOpened() {
+        var doc = DocContent(title: "T", subtitle: nil, blocks: [])
+        var b = DocContent.Block(kind: .bullets)
+        b.items = ["Anthropic: https://en.wikipedia.org/wiki/Anthropic", "Stripe: https://en.wikipedia.org/wiki/Stripe,_Inc."]
+        doc.blocks = [b]
+        let visited = ["https://html.duckduckgo.com/html/?q=x", "https://en.wikipedia.org/wiki/Anthropic/"]
+        #expect(unopenedSources(in: doc, visited: visited) == ["https://en.wikipedia.org/wiki/Stripe,_Inc"])
+        // Without any web use (e.g. a document from the user's files) nothing is flagged.
+        #expect(unopenedSources(in: doc, visited: []) == [])
+    }
+
+    @Test func aPDFWithLongWrappedAddressesStillPassesItsCheck() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bimo-pdf-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var b = DocContent.Block(kind: .bullets)
+        b.items = ["Notion (productivity software): https://en.wikipedia.org/wiki/Notion_(productivity_software)_and_a_long_tail_that_wraps_somewhere"]
+        let doc = DocContent(title: "Sources test", subtitle: nil, blocks: [b])
+        let url = folder.appendingPathComponent("t.pdf")
+        try RichDocumentWriter.writePDF(doc, to: url)
+        let check = DocumentReader.check(document: url, expecting: doc)
+        #expect(check.ok, "\(check.note)")
+    }
+
+    @Test func theTaskReportNeverReplacesTheModelsOwnReportFile() async throws {
+        let box = try AgentSandbox(script: [
+            ScriptedProvider.call("set_plan", ["understanding": "Write a report", "steps": ["Write"]]),
+            ScriptedProvider.call("write_text_file", ["path": "Report.md", "content": "# My findings\nAll good."]),
+            ScriptedProvider.call("finish_task", ["outcome": "completed", "summary": "Wrote it.", "outputs": ["Report.md"]]),
+        ])
+        let task = try await box.run("Write my findings to Report.md")
+        let mine = URL(fileURLWithPath: task.outputFolder).appendingPathComponent("Report.md")
+        #expect(try String(contentsOf: mine, encoding: .utf8) == "# My findings\nAll good.")
+        let reportPath = try #require(task.report?.reportPath)
+        #expect(reportPath.hasSuffix("Bimo task report.md"))
+        #expect(FileManager.default.fileExists(atPath: reportPath))
     }
 }

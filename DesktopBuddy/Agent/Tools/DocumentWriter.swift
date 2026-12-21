@@ -74,6 +74,14 @@ enum DocText {
             .replacingOccurrences(of: "&amp;", with: "&")
     }
 
+    /// Lowercased, without spaces, underscores or hyphens (PDF line breaks lose them), with runs of the same
+    /// character reduced to one.
+    static func squash(_ text: String) -> String {
+        var out = ""
+        for ch in text.lowercased() where !ch.isWhitespace && !"_-\u{00AD}".contains(ch) && ch != out.last { out.append(ch) }
+        return out
+    }
+
     static func normalizeSpace(_ text: String) -> String {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
     }
@@ -603,7 +611,12 @@ enum DocumentReader {
         guard let text = text(of: url) else { return FileCheck(ok: false, note: "The file's text could not be read back.") }
         let haystack = DocText.normalizeSpace(text)
         let expected = doc.allText
-        let missing = expected.filter { !haystack.contains(DocText.normalizeSpace($0)) }
+        // PDFs break long words such as web addresses across lines, and PDFKit's text sometimes loses one of two
+        // equal letters in a row ("https://" reads back as "htps:/"), so also compare in a squashed form.
+        let squashed = DocText.squash(haystack)
+        let missing = expected.filter {
+            !haystack.contains(DocText.normalizeSpace($0)) && !squashed.contains(DocText.squash($0))
+        }
         // PDFs can hyphenate or reflow text, so allow a small share of misses there.
         let allowed = ext == "pdf" ? expected.count / 10 : 0
         guard missing.count <= allowed, haystack.contains(DocText.normalizeSpace(DocText.plain(doc.title))) else {

@@ -8,6 +8,14 @@ struct AIToolSpec: Equatable, Sendable {
     var name: String
     var description: String
     var inputSchema: JSONValue
+
+    /// The same tool with only the first sentence of its description, for models with a small memory.
+    /// The input schema (and its field descriptions, which carry the formats) is kept whole.
+    var compact: AIToolSpec {
+        var copy = self
+        if let end = description.range(of: ". ") { copy.description = String(description[..<end.lowerBound]) + "." }
+        return copy
+    }
 }
 
 /// A call the model asked for.

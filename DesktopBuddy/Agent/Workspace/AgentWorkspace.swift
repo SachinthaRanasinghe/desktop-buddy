@@ -40,7 +40,12 @@ struct AgentWorkspace: Sendable {
         let cleaned = text.replacingOccurrences(of: "~/", with: "").map { "/:\\\0\n\r\t~".contains($0) ? "-" : $0 }
         let edges = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".…,;-"))
         var name = String(cleaned).trimmingCharacters(in: edges)
-        if name.count > 50 { name = String(name.prefix(50)).trimmingCharacters(in: edges) }
+        if name.count > 50 {
+            // Cut at a word boundary: models "complete" a half word ("Sho" → "Shopify") and then miss the folder.
+            var cut = String(name.prefix(50))
+            if let space = cut.lastIndex(of: " "), cut.distance(from: cut.startIndex, to: space) >= 20 { cut = String(cut[..<space]) }
+            name = cut.trimmingCharacters(in: edges)
+        }
         return name.isEmpty ? "Task" : name
     }
 }

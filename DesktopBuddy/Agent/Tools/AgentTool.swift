@@ -77,8 +77,32 @@ struct ToolContext {
     var browser: BrowserService? = nil
     /// Smaller page reads for models with small context windows (local models).
     var compactPages = false
+    /// Web addresses this task has opened so far (for checking that cited sources were really read).
+    var visitedPages: [String] = []
 
     func resolve(_ raw: String) throws -> URL { try paths.resolve(raw, relativeTo: outputFolder) }
+
+    /// Resolves a path the tool will create or change. Inside Bimo's workspace only this task's output folder
+    /// (and Projects) may be written: small models tend to invent folders such as `Tasks/2026-12-20_1400`
+    /// instead of using the place the user named.
+    func resolveWrite(_ raw: String) throws -> URL {
+        let url = try resolve(raw)
+        try checkWrite(url)
+        return url
+    }
+
+    func checkWrite(_ url: URL) throws {
+        let target = PathPolicy.canonical(url)
+        guard PathPolicy.isInside(target, folder: PathPolicy.canonical(workspace.root)),
+              !PathPolicy.isInside(target, folder: PathPolicy.canonical(outputFolder)),
+              !PathPolicy.isInside(target, folder: PathPolicy.canonical(workspace.projectsFolder)) else { return }
+        let example = url.lastPathComponent
+        throw ToolError.notAllowed("""
+            \(display(url)) is not in this task's output folder, so nothing was changed. Do not type the output \
+            folder's path: give just a file name such as "\(example)", which is saved in this task's output folder \
+            automatically. If the user named a place for this (for example a folder in Downloads), use exactly that place.
+            """)
+    }
     func display(_ url: URL) -> String { paths.display(url) }
 }
 

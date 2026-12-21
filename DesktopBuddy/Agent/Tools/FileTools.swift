@@ -180,7 +180,7 @@ struct CreateFolderTool: AgentTool {
     var isMutating: Bool { true }
     func summary(_ input: ToolInput, _ context: ToolContext) -> String { "Create folder \(input.optionalString("path") ?? "")" }
     func permissions(_ input: ToolInput, _ context: ToolContext) throws -> [PermissionRequest] {
-        let url = try context.resolve(try input.string("path"))
+        let url = try context.resolveWrite(try input.string("path"))
         let parent = nearestExistingFolder(url)
         return [PermissionRequest(category: .fileWrite, scope: parent.path, action: "Create the folder \(context.display(url))")]
     }
@@ -188,7 +188,7 @@ struct CreateFolderTool: AgentTool {
         (try? context.resolve(try input.string("path"))).map(isDirectory)
     }
     func run(_ input: ToolInput, _ context: ToolContext) async throws -> ToolResult {
-        let url = try context.resolve(try input.string("path"))
+        let url = try context.resolveWrite(try input.string("path"))
         if fm.fileExists(atPath: url.path) && !isDirectory(url) { throw ToolError.failed("A file already exists at \(context.display(url)).") }
         let existed = isDirectory(url)
         try fm.createDirectory(at: url, withIntermediateDirectories: true)
@@ -223,6 +223,7 @@ private struct Transfer {
             // "to" naming an existing folder (or ending in /) means "into that folder".
             if isDirectory(to) || toRaw.hasSuffix("/") { to = to.appendingPathComponent(from.lastPathComponent) }
             try context.paths.check(to)
+            try context.checkWrite(to)
             return Transfer(from: from, to: to)
         }
     }
@@ -360,7 +361,7 @@ struct WriteTextFileTool: AgentTool {
         "Write \(URL(fileURLWithPath: input.optionalString("path") ?? "file").lastPathComponent)"
     }
     func permissions(_ input: ToolInput, _ context: ToolContext) throws -> [PermissionRequest] {
-        let url = try context.resolve(try input.string("path"))
+        let url = try context.resolveWrite(try input.string("path"))
         let replacing = fm.fileExists(atPath: url.path)
         return [PermissionRequest(category: .fileWrite, scope: nearestExistingFolder(url).path,
                                   action: "\(replacing ? "Replace" : "Create") \(context.display(url))")]
@@ -370,7 +371,7 @@ struct WriteTextFileTool: AgentTool {
         return (try? String(contentsOf: url, encoding: .utf8)) == content
     }
     func run(_ input: ToolInput, _ context: ToolContext) async throws -> ToolResult {
-        let url = try context.resolve(try input.string("path"))
+        let url = try context.resolveWrite(try input.string("path"))
         guard let content = input.raw["content"]?.stringValue else { throw ToolError.invalidInput("'content' is required") }
         let existed = fm.fileExists(atPath: url.path)
         if existed && !input.bool("overwrite", default: false) {

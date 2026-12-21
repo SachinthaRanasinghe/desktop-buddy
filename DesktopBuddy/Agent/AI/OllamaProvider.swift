@@ -31,7 +31,9 @@ final class OllamaProvider: AIProvider {
     /// 16K tokens on 8 GB Macs, 32K on 16 GB, 64K above.
     static func recommendedContext(memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> Int {
         let gb = memory / 1_073_741_824
-        return gb <= 8 ? 16_384 : (gb <= 16 ? 32_768 : 65_536)
+        // On 8 GB Macs Ollama's MLX engine ran out of GPU memory on prompts of about 12K tokens (7.4K worked,
+        // measured 2026-12-21 with qwen3.5:4b). 12K keeps each prompt under about 8K after the reply reserve.
+        return gb <= 8 ? 12_288 : (gb <= 16 ? 32_768 : 65_536)
     }
 
     func complete(_ request: AIRequest) async throws -> AIResponse {
