@@ -280,3 +280,28 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: reportPath))
     }
 }
+
+@MainActor @Suite(.serialized) struct StringifiedInputTests {
+    @Test func listsSentAsJSONTextAreAccepted() async throws {
+        let blocks = #"[{"type": "heading", "text": "Results"}, {"type": "table", "columns": ["Company", "Founded"], "rows": "[[\"Anthropic\", \"2021\"]]"}]"#
+        let box = try AgentSandbox(script: [
+            ScriptedProvider.call("set_plan", ["understanding": "Doc", "steps": ["Write"]]),
+            ScriptedProvider.call("create_document", ["path": "Report.pdf", "format": "pdf", "title": "Report",
+                                                      "blocks": .string(blocks)]),
+            { request in
+                let result = try #require(request.messages.last?.toolResults.first)
+                #expect(!result.isError, "\(result.content)")
+                return try ScriptedProvider.call("finish_task", ["outcome": "completed", "summary": "Done.", "outputs": ["Report.pdf"]])(request)
+            },
+        ])
+        let task = try await box.run("Make a small PDF")
+        #expect(task.status == .completed)
+        #expect(task.outputs.contains { $0.path.hasSuffix("Report.pdf") && $0.verified })
+    }
+
+    @Test func textThatIsNotJSONIsLeftAlone() {
+        let schema = Schema.object(["items": Schema.array(Schema.string("x"), "x"), "name": Schema.string("n")], required: [])
+        let input: JSONValue = ["items": "not json", "name": "[1, 2]"]
+        #expect(input.coerced(to: schema) == input)   // 'name' is a string field, so it stays text
+    }
+}

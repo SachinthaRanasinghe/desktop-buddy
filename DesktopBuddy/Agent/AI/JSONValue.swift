@@ -125,3 +125,32 @@ enum Schema {
         ["type": "array", "items": items, "description": .string(description)]
     }
 }
+
+extension JSONValue {
+    /// Small models sometimes send a list or object as a string holding JSON (`"blocks": "[{...}]"`). Where the
+    /// schema expects a list or object and the string parses as one, use the parsed value; nested values are
+    /// handled the same way. Anything else is left exactly as sent, so the tool's own checks still apply.
+    func coerced(to schema: JSONValue) -> JSONValue {
+        let type = schema["type"]?.stringValue
+        var value = self
+        if case .string(let text) = self, type == "array" || type == "object" {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let parsed = try? JSONDecoder().decode(JSONValue.self, from: Data(trimmed.utf8)) {
+                if type == "array", parsed.arrayValue != nil { value = parsed }
+                if type == "object", parsed.objectValue != nil { value = parsed }
+            }
+        }
+        switch value {
+        case .array(let items):
+            guard let itemSchema = schema["items"] else { return value }
+            return .array(items.map { $0.coerced(to: itemSchema) })
+        case .object(let fields):
+            guard let properties = schema["properties"]?.objectValue else { return value }
+            return .object(fields.reduce(into: [:]) { out, pair in
+                out[pair.key] = properties[pair.key].map { pair.value.coerced(to: $0) } ?? pair.value
+            })
+        default:
+            return value
+        }
+    }
+}

@@ -1,6 +1,31 @@
 # Development log
 
-## Latest change (2026-12-20): free local AI model (Ollama)
+## Latest change (2026-12-21): Phase 2 follow-up, making the free model reliable
+
+Commits `cc96309` and the one after it. Each fix comes from a real run with `qwen3.5:4b` on the M1 with 8 GB:
+- **Wrong output place.** Writes inside Bimo's workspace must go to this task's output folder. The first message lists the places the user named. Task folder names end on a whole word, because the model "completed" a cut-off name ("…Stripe, Sho" became "…Shopify, Figma and Notion") and then missed the folder.
+- **Out of memory.** Ollama's MLX engine crashes on prompts of about 12K tokens, even with Chrome closed; 7.4K works. `num_batch` does not help. Now on 8 GB: a 12K window (prompts of 8K at most), a shorter system prompt and one-sentence tool descriptions. The fixed prompt went from about 6.8K to 5.1K tokens.
+- **Unverified sources.** The model wrote the report from search snippets alone: it cited Wikipedia pages it never opened, and Stripe's and Notion's founding years were wrong. A document that cites unopened pages now fails its check.
+- **Smaller fixes:**
+  - Markdown pipe tables in paragraphs become real tables.
+  - The PDF check tolerates wrapped web addresses. PDFKit drops letters, underscores and hyphens when it reads back long words.
+  - Bimo's task report had overwritten a `Report.md` the model wrote; it now uses "Bimo task report.md".
+  - Drafts in the task's own folder can be replaced.
+  - Lists sent as JSON text are accepted, matched against the tool's schema.
+- 132 tests pass.
+
+Verified with the real local model:
+- **Invoice task: completed in 5 min and fully correct.**
+  - Invoices folder made in `~/BimoTest/Downloads` as asked.
+  - The 4 invoices moved there; the boarding pass and the manual left alone.
+  - The spreadsheet's 4 rows checked by hand: G-2002 Globex Ltd 12 November 2026 $560.50; #1001 Acme Corporation 2026-10-03 $1,240.00; No. 7731 Initech Inc. 2026-09-21 $99.00; U-55 Umbrella Supplies 2026-12-01 $410.00.
+- **5-company research to PDF: still not completed.**
+  - Run 3: ran out of memory after 18 minutes; this is what led to the 12K window.
+  - Run 4: no memory errors. It ended honestly as "Partly done" because the PDF failed its check, which is how the PDF-check and report-overwrite bugs were found.
+  - Run 5: the model sent the document's blocks as JSON text twice, then repeated searches until the loop guard stopped it (Failed).
+  - Run 6, with all fixes: stopped by Claude Code almost at once because the Mac was low on memory. No result.
+
+## Earlier (2026-12-20): free local AI model (Ollama)
 
 Bimo's default AI is now free and runs on the Mac: `qwen3.5:4b` through Ollama (no account, no key). Design: [docs/AGENT.md](docs/AGENT.md#free-local-model-default).
 
@@ -151,12 +176,12 @@ Hanging below the menu bar covered window close buttons, so Bimo now lives insid
 
 ## Current phase
 
-Agent mode Phase 1 (foundation) is done and committed. Phase 2 (browser) is built and tested against a local site and the real web; AI-driven web runs are still pending.
+Agent mode Phase 1 (foundation) is done and committed. Phase 2 (browser) is built and tested against a local site and the real web. With the free local model, file tasks now complete correctly; an AI-driven web research run has not completed yet on the 8 GB test Mac.
 
 ## Build status
 
 - Debug and Release builds: passing, 0 compiler warnings (Xcode 27.2, Swift 6 language mode)
-- Unit tests: 121 passing in 25 suites (Swift Testing), 6 of them drive real headless Chrome
+- Unit tests: 132 passing in 28 suites (Swift Testing), 6 of them drive real headless Chrome
 - Tested on: Apple Silicon, macOS 27
 - Measured: about 5% CPU and about 73 MB memory when idle; about 3% while napping
 

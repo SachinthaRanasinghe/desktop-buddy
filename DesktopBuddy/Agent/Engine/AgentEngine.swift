@@ -359,7 +359,7 @@ final class AgentEngine {
             return (reply("The tool input was not valid JSON. Send it again as a JSON object.", error: true), nil)
         }
         guard let task = task(taskID) else { throw CancellationError() }
-        let input = ToolInput(raw: call.input)
+        let input = ToolInput(raw: call.input.coerced(to: tool.schema))
         let context = ToolContext(taskID: taskID, outputFolder: URL(fileURLWithPath: task.outputFolder), paths: paths,
                                   workspace: workspace, memory: memory, browser: browser,
                                   compactPages: (currentContextLimit ?? .max) <= 32_768,
@@ -524,7 +524,7 @@ final class AgentEngine {
                                       workspace: workspace, memory: memory, browser: browser,
                                   compactPages: (currentContextLimit ?? .max) <= 32_768,
                                   visitedPages: task.visitedSites ?? [])
-            let done = tools[call.name]?.alreadyDone(ToolInput(raw: call.input), context)
+            let done = tools[call.name].flatMap { $0.alreadyDone(ToolInput(raw: call.input.coerced(to: $0.schema)), context) }
             var updated = step
             updated.endedAt = .now
             let text: String

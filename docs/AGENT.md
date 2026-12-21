@@ -29,11 +29,17 @@ The default provider is a model running on this Mac through [Ollama](https://oll
 
 - **Setup.** Settings → Agent: install Ollama, then click "Download qwen3.5:4b (4 GB)". The model list shows the models already installed.
 - **Native API.** `OllamaProvider` uses Ollama's `/api/chat` endpoint, not its OpenAI-compatible one, so each request can set the context window (`num_ctx`). Without that, Ollama would silently cut long conversations.
-- **Small memory.** The context window is 16K tokens on 8 GB Macs, 32K on 16 GB and 64K above. `ContextFitter` keeps each request inside it:
+- **Small memory.** The context window is 12K tokens on 8 GB Macs, 32K on 16 GB and 64K above. On 8 GB, Ollama's MLX engine ran out of GPU memory on prompts of about 12K tokens (7.4K worked), so each prompt stays under about 8K. Small-window models get a shorter system prompt (`AgentPrompts.compactSystem`, every safety rule kept) and one-sentence tool descriptions. `ContextFitter` keeps each request inside the window:
   1. It shortens older tool results first, then newer ones.
   2. Only then does it drop the oldest exchanges.
   3. The task itself is never shortened. The saved conversation is never changed; only the copy sent to the model is.
   4. Page reads are also smaller (3,500 characters).
+- **Guards for small models.** These are enforced in code, not left to the prompt:
+  - Inside Bimo's workspace, only the task's own output folder can be written to. The first message lists the places the user named and asks for plain file names.
+  - A list sent as JSON text is turned into a real list.
+  - A document that cites web pages the task never opened fails its check.
+  - A Markdown table written inside a paragraph becomes a real table.
+  - Bimo's task report never replaces a `Report.md` the task produced.
 - **Thinking off.** Local models run without "thinking", which is much faster on small Macs.
 - **Limits.** A 4B model is far weaker than large online models. It can lose track in long tasks and copy facts less reliably, so check its reports. The same code checks apply: verification, permissions and honest failure.
 
