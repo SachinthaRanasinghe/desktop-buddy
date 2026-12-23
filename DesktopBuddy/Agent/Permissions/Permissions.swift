@@ -3,7 +3,7 @@ import Observation
 
 /// Kinds of access the agent can ask for.
 enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
-    case fileRead, fileWrite, fileDelete, appControl, browser, browserAction, terminal, systemSettings, externalCommunication
+    case fileRead, fileWrite, fileDelete, appRead, appControl, sensitiveAppAction, browser, browserAction, terminal, systemSettings, externalCommunication
 
     var id: String { rawValue }
 
@@ -12,7 +12,9 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fileRead: "Read files"
         case .fileWrite: "Create, edit and move files"
         case .fileDelete: "Move files to the Trash"
+        case .appRead: "Look at an app"
         case .appControl: "Open and control apps"
+        case .sensitiveAppAction: "Delete, replace, save or confirm in an app"
         case .browser: "Visit websites"
         case .browserAction: "Click and type on a website"
         case .terminal: "Run commands"
@@ -26,7 +28,9 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fileRead: "doc.text.magnifyingglass"
         case .fileWrite: "square.and.pencil"
         case .fileDelete: "trash"
+        case .appRead: "macwindow.badge.plus"
         case .appControl: "macwindow"
+        case .sensitiveAppAction: "exclamationmark.triangle"
         case .browser: "globe"
         case .browserAction: "cursorarrow.click"
         case .terminal: "terminal"
@@ -41,7 +45,9 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .fileRead: "Bimo needs to look at these files to understand them. Nothing is changed."
         case .fileWrite: "Bimo needs to create or change files here to do the task."
         case .fileDelete: "Items go to the Trash, so you can put them back. Nothing is erased for good."
+        case .appRead: "Bimo reads the text and controls in this app's window. With an online AI provider, that text is sent to it."
         case .appControl: "Bimo needs to open or operate an app on your Mac."
+        case .sensitiveAppAction: "This may delete, replace or save something in the app, and might not be undoable."
         case .browser: "Bimo reads web pages in its own Chrome profile (not yours). Nothing is clicked, typed or sent."
         case .browserAction: "Bimo needs to click links and buttons or fill in fields on this site. Anything that sends, submits or buys is asked separately."
         case .terminal: "Bimo needs to run a command on your Mac."
@@ -53,7 +59,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Hard gates are asked every single time and can never be granted permanently.
     var isHardGate: Bool {
         switch self {
-        case .fileDelete, .systemSettings, .externalCommunication: true
+        case .fileDelete, .sensitiveAppAction, .systemSettings, .externalCommunication: true
         default: false
         }
     }
@@ -68,9 +74,10 @@ struct PermissionRequest: Codable, Equatable, Sendable {
     var action: String
 }
 
-/// How a scope is shown to people: a folder as ~/..., a website by name.
+/// How a scope is shown to people: a folder as ~/..., a website or app by name.
 func displayScope(_ scope: String, paths: PathPolicy) -> String {
-    WebScope.isWeb(scope) ? WebScope.display(scope) : paths.display(URL(fileURLWithPath: scope))
+    if AppScope.isApp(scope) { return AppScope.display(scope) }
+    return WebScope.isWeb(scope) ? WebScope.display(scope) : paths.display(URL(fileURLWithPath: scope))
 }
 
 /// How long an approval lasts.
@@ -90,6 +97,7 @@ struct PermissionGrant: Codable, Equatable, Identifiable, Sendable {
     func covers(_ request: PermissionRequest, taskID: UUID) -> Bool {
         guard request.category == category, !category.isHardGate else { return false }
         if duration == .thisTask && self.taskID != taskID { return false }
+        if AppScope.isApp(scope) || AppScope.isApp(request.scope) { return scope == request.scope }
         if WebScope.isWeb(scope) || WebScope.isWeb(request.scope) { return WebScope.covers(grant: scope, request: request.scope) }
         return PathPolicy.isInside(URL(fileURLWithPath: request.scope), folder: URL(fileURLWithPath: scope))
     }

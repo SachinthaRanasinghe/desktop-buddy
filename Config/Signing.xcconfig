@@ -1,0 +1,8 @@
+// Signs "to run locally" (ad-hoc) by default, so anyone can build without an Apple account.
+// With ad-hoc signing macOS forgets Accessibility and folder permissions after every rebuild. To keep them,
+// create Config/Signing.local.xcconfig (not in git) with your own identity, for example:
+//     CODE_SIGN_IDENTITY = Apple Development
+//     DEVELOPMENT_TEAM = YOURTEAMID
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+#include? "Signing.local.xcconfig"

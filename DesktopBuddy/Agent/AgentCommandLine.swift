@@ -18,11 +18,17 @@ import AppKit
 ///     BUDDY_AGENT_ALLOW_SUBMIT=1                        also approve send/submit/buy prompts (default: denied)
 ///     BUDDY_AGENT_BROWSER_PROFILE=/path                 Chrome profile to use (default: a profile inside BUDDY_AGENT_STATE)
 ///     BUDDY_AGENT_BROWSER=window|hidden|headless        how Chrome runs (default hidden)
+///     BUDDY_AGENT_APPS=TextEdit:Notes                   apps approved for looking and operating; others are denied.
+///                                                       Send/delete/save in apps stays denied unless BUDDY_AGENT_ALLOW_SUBMIT=1
 enum AgentCommandLine {
     static func runIfRequested() -> Bool {
         let env = ProcessInfo.processInfo.environment
         if let smoke = env["BUDDY_BROWSER_SMOKE"] {
             Task { @MainActor in exit(await browserSmoke(smoke, env)) }
+            return true
+        }
+        if let smoke = env["BUDDY_APP_SMOKE"] {
+            Task { @MainActor in exit(await appSmoke(smoke)) }
             return true
         }
         guard env["BUDDY_AGENT_RUN"] != nil || env["BUDDY_AGENT_RESUME"] != nil else { return false }
@@ -92,6 +98,58 @@ enum AgentCommandLine {
         return failures == 0 ? 0 : 1
     }
 
+    /// Drives the real app tools without an AI model:
+    ///     BUDDY_APP_SMOKE="open:<app>|read|find:<word>|menu:<File > New>|click:<label>|type:<label or kind>=<text>|keys:<cmd+n>"
+    /// Actions that ask every time (send, delete, save panels, settings) are never approved here.
+    private static func appSmoke(_ script: String) async -> Int32 {
+        let base = URL(fileURLWithPath: NSTemporaryDirectory() + "bimo-app-smoke-\(UUID().uuidString)")
+        let apps = AppControlService(driver: MacAppDriver())
+        let context = ToolContext(taskID: UUID(), outputFolder: base, paths: PathPolicy(), workspace: AgentWorkspace(root: base),
+                                  memory: AgentMemory(fileURL: nil), apps: apps)
+        let tools = Dictionary(uniqueKeysWithValues: ToolRegistry.apps().map { ($0.name, $0) })
+        var failures = 0
+        say("Accessibility allowed: \(apps.driver.isTrusted)")
+        for step in script.split(separator: "|").map(String.init) {
+            let (verb, argument) = step.firstIndex(of: ":").map { (String(step[..<$0]), String(step[step.index(after: $0)...])) } ?? (step, "")
+            let name: String, input: JSONValue
+            switch verb {
+            case "list": name = "list_apps"; input = [:]
+            case "open": name = "open_app"; input = ["app": .string(argument)]
+            case "read": name = "read_app"; input = [:]
+            case "find": name = "read_app"; input = ["find": .string(argument)]
+            case "menu": name = "choose_menu"; input = ["path": .array(argument.split(separator: ">").map { .string(String($0)) })]
+            case "keys": name = "press_app_keys"; input = ["keys": .string(argument)]
+            case "click", "type":
+                let parts = argument.split(separator: "=", maxSplits: 1).map(String.init)
+                guard let session = apps.existingSession(for: context.taskID), let snapshot = try? await apps.read(session),
+                      let item = snapshot.items.first(where: { $0.ref != nil && ($0.element.label.contains(parts[0]) || $0.element.kind == parts[0]) })
+                else { say("no control “\(argument)”"); failures += 1; continue }
+                let number = JSONValue.number(Double(item.ref!))
+                name = verb == "click" ? "click_in_app" : "type_in_app"
+                input = verb == "click" ? ["element": number] : ["element": number, "text": .string(parts.count > 1 ? parts[1] : "")]
+            default: say("unknown step \(verb)"); failures += 1; continue
+            }
+            guard let tool = tools[name] else { continue }
+            let toolInput = ToolInput(raw: input)
+            do {
+                let requests = try await tool.permissions(toolInput, context)
+                say("\n=== \(tool.summary(toolInput, context)) ===")
+                for r in requests { say("  permission: [\(r.category.rawValue)] \(r.action)") }
+                if requests.contains(where: { $0.category.isHardGate }) { say("  DENIED (never auto-approved)"); continue }
+                let started = Date()
+                let result = try await tool.run(toolInput, context)
+                say("  \(result.isError ? "ERROR" : "OK") in \(String(format: "%.1f", Date().timeIntervalSince(started)))s" + (result.verification.map { " — \($0)" } ?? ""))
+                say(String(result.forModel.prefix(3000)))
+                if result.isError { failures += 1 }
+            } catch {
+                say("\n=== \(tool.summary(toolInput, context)) ===\n  THROWN: \(error.localizedDescription)")
+                failures += 1
+            }
+        }
+        say("\nSMOKE DONE: \(failures) failing step(s)")
+        return failures == 0 ? 0 : 1
+    }
+
     private static func say(_ text: String) {
         FileHandle.standardOutput.write(Data((text + "\n").utf8))
     }
@@ -115,6 +173,10 @@ enum AgentCommandLine {
         let allowTrash = env["BUDDY_AGENT_ALLOW_TRASH"] == "1"
         let allowWeb = env["BUDDY_AGENT_WEB"] == "1"
         let allowSubmit = env["BUDDY_AGENT_ALLOW_SUBMIT"] == "1"
+        let apps = AppControlService(driver: MacAppDriver())
+        let allowedApps = (env["BUDDY_AGENT_APPS"] ?? "").split(separator: ":").compactMap { try? apps.find(String($0)) }
+            .map { AppScope.app($0.bundleID) }
+        apps.allowed = !allowedApps.isEmpty
 
         let builtIn = [PermissionGrant(category: .fileRead, scope: workspace.root.path, duration: .always, grantedAt: .now),
                        PermissionGrant(category: .fileWrite, scope: workspace.root.path, duration: .always, grantedAt: .now)]
@@ -126,7 +188,9 @@ enum AgentCommandLine {
                 case .fileRead, .fileWrite: return inside
                 case .fileDelete: return inside && allowTrash
                 case .browser, .browserAction: return allowWeb
-                case .externalCommunication: return allowSubmit
+                case .appRead, .appControl: return allowedApps.contains(request.scope) || (request.scope == AppScope.runningList && !allowedApps.isEmpty)
+                case .externalCommunication, .sensitiveAppAction:
+                    return allowSubmit && (!AppScope.isApp(request.scope) || allowedApps.contains(request.scope))
                 default: return false
                 }
             }
@@ -140,7 +204,7 @@ enum AgentCommandLine {
         let log = ActivityLog(fileURL: state.appendingPathComponent("activity.jsonl"))
         let engine = AgentEngine(store: TaskStore(root: state.appendingPathComponent("tasks")), gate: gate, log: log,
                                  memory: AgentMemory(fileURL: state.appendingPathComponent("memory.json")),
-                                 workspace: workspace, paths: paths, browser: browser, makeProvider: { provider },
+                                 workspace: workspace, paths: paths, browser: browser, apps: apps, makeProvider: { provider },
                                  currentBudget: { TaskBudget(maxToolCalls: Int(env["BUDDY_AGENT_MAX_CALLS"] ?? "") ?? 80, maxTokens: 2_000_000) })
         engine.onEvent = { event in
             switch event {

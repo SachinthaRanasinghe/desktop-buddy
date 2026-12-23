@@ -1,3 +1,4 @@
+import ApplicationServices
 import SwiftUI
 
 /// The Agent tab in Settings.
@@ -9,6 +10,7 @@ struct AgentSettingsView: View {
     @State private var testStatus = ""
     @State private var testing = false
     @State private var browserStatus = ""
+    @State private var appsTrusted = false
     @State private var localModels: [String]?
     @State private var pullProgress: Double?
     @State private var pullStatus = ""
@@ -24,7 +26,7 @@ struct AgentSettingsView: View {
                 Toggle("Let Bimo do tasks on this Mac", isOn: Binding(get: { settings.enabled },
                                                                     set: { controller.setEnabled($0) }))
                 Text("""
-                Off by default. When on, Bimo works on files and websites only after you approve. With the free local \
+                Off by default. When on, Bimo works on files, websites and apps only after you approve. With the free local \
                 model, your requests and files never leave this Mac; with an online provider they are sent to it. \
                 Turning it off stops all agent work; the companion itself never needs it.
                 """).font(.caption).foregroundStyle(.secondary)
@@ -97,6 +99,32 @@ struct AgentSettingsView: View {
                 payment details, asks you before anything that sends, submits or buys, and only reads on LinkedIn. \
                 With the window off, Chrome still runs normally but hidden; show it from the Dock any time. The setting applies the next time Bimo's browser starts.
                 """)
+            }
+
+            Section {
+                Toggle("Let Bimo use other apps", isOn: Binding(get: { settings.appsEnabled },
+                                                                set: { settings.appsEnabled = $0; controller.appSettingsChanged() }))
+                LabeledContent("macOS Accessibility") {
+                    if appsTrusted {
+                        Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else {
+                        Button("Allow…") { MacAppDriver().requestTrust() }.disabled(!settings.appsEnabled)
+                    }
+                }
+            } header: { Text("Apps") } footer: {
+                Text("""
+                Bimo can look at and operate apps such as Notes, Calendar or TextEdit. It asks for each app, and asks every time \
+                before anything that sends, deletes, replaces, saves a new file or changes system settings. It never types passwords and \
+                never touches your browsers, Finder, terminals, password managers or its own window. While it works in an app, that \
+                app may come to the front.
+                """)
+            }
+            .task {
+                // macOS does not announce the change, so look while this tab is open.
+                while !Task.isCancelled {
+                    appsTrusted = AXIsProcessTrusted()
+                    try? await Task.sleep(for: .seconds(2))
+                }
             }
 
             Section("Limits per task") {

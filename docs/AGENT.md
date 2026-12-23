@@ -19,6 +19,7 @@ AI provider → Agent engine → Permission gate → Tools → Verification → 
 | `Agent/Tasks/` | `AgentTask` with plan, step journal, outputs; `TaskReport`; `TaskStore` |
 | `Agent/Tools/` | Tool protocol and the tools (files, documents, memory, browser); DOCX/XLSX/PDF/CSV/Markdown/HTML writers, readers and checks; ZIP |
 | `Agent/Browser/` | Chrome DevTools Protocol client (`CDPConnection`), `ChromeLauncher` (Bimo's own profile), `BrowserService` (one tab per task, downloads), in-page scripts, `WebPolicy` |
+| `Agent/Apps/` | Operating other apps: `AppPolicy` (rules), `AppControlService` (one app per task), `AppDriver` protocol and `MacAppDriver` (macOS Accessibility API) |
 | `Agent/Memory/` | `AgentMemory`: long-term memory, kept apart from AI conversations |
 | `Agent/Workspace/` | `~/Documents/Bimo` layout, one folder per task |
 | `Agent/UI/` | Task window (tasks, outputs, activity, permissions) and the Settings tab |
@@ -81,6 +82,33 @@ Bimo drives Google Chrome over the DevTools Protocol, written in Swift with no e
 | LinkedIn (`linkedin.com` and subdomains) | Research only: read, open links and search. Buttons, forms, apply, connect and message are blocked in code. Page loads there are spaced at least 4 seconds apart. |
 | `file:`, `chrome:`, `javascript:`, `data:` addresses | Never opened |
 
+## Other apps (Phase 3)
+
+Bimo operates apps through the macOS Accessibility API, the same names and controls VoiceOver uses. The mouse pointer never moves. No AppleScript, no screen recording.
+
+- **Permission from macOS.** Desktop Buddy must be on in System Settings → Privacy & Security → Accessibility (Settings → Agent → Apps → Allow…). Without it the tools explain what is missing and nothing is asked or opened.
+- **What the AI sees.** The front window as text and numbered controls, fenced between `<<<APP` and `APP>>>` and labelled as untrusted. Password fields are listed without their contents. Long lists show only visible rows; `find` searches all of them.
+- **Tools.** `list_apps`, `open_app`, `read_app`, `click_in_app`, `type_in_app`, `press_app_keys`, `choose_menu`.
+- **Checks.** A control is read again right before it is used; if it changed since the user was asked, nothing is pressed. The same holds for menu commands and for what a key would do. Typed text is read back. After an action the window is compared with how it was just before, and "nothing visibly changed" is reported as such.
+- **Focus.** Clicks and typing normally work in the background. Opening an app, menus and key presses bring it to the front.
+- **Off the main thread.** All calls to other apps have a 2-second limit and never block the animation.
+- **Small models.** App tools are offered only when the request mentions an app, and then the browser tools are left out unless it also mentions the web, to save memory.
+
+| App action | Permission |
+| --- | --- |
+| Look at an app's window | "Look at an app": per app |
+| Open it, click, type, choose menus | "Open and control apps": per app |
+| Send, share, reply, buy, call, sign in, web links, Return in a messaging app | Asked every time |
+| Delete, discard, replace, quit, buttons in open/save windows, buttons without a name, unusual shortcuts | Asked every time |
+| Anything in System Settings | Asked every time |
+| Passwords, card numbers, security codes | Never typed |
+| Code editors, Activity Monitor | Look only |
+| Browsers, Finder, terminals, script and automation apps, AI agent apps, password managers, disk and remote-control tools, Bimo itself, the Apple and Services menus | Never |
+
+The rules go by English button names. When the Mac's language is not English, every button and menu command is asked about.
+
+**Stable signing.** macOS ties the Accessibility permission to the app's signature. The default ad-hoc signature changes with every build, so the permission is lost each time. To keep it, put your own identity in `Config/Signing.local.xcconfig` (see `Config/Signing.xcconfig`).
+
 ## Safety
 
 - **Paths.** Only inside the home folder. Never `~/Library`, `.ssh`, `.aws`, `.gnupg`, `.env*`, keys or certificates, even with approval.
@@ -112,5 +140,7 @@ Other variables:
 - `BUDDY_AGENT_BROWSER=window|hidden|headless` sets how Chrome runs (default `hidden`). The runner uses a separate profile inside its state folder.
 
 - **Browser without AI.** `BUDDY_BROWSER_SMOKE="search:<query>|open:<url>|find:<word>|type:<field label>=<text>|click:<label>|download:<url>|shot:<name>"` runs the real browser tools step by step and prints what the AI would see.
+- **Apps without AI.** `BUDDY_APP_SMOKE="open:TextEdit|menu:File>New|type:text area=Hello|find:Hello"` runs the real app tools (needs Accessibility). `BUDDY_AGENT_APPS=TextEdit:Notes` approves apps in an AI run.
+- **App tests.** `AppControlTests` cover the rules, the engine with a pretend app, and the real driver reading, clicking and typing in a window of the test process (which needs no permission).
 - **Browser tests.** `BrowserIntegrationTests` drive real headless Chrome against `Tests/Fixtures/TestSite`, served by Python's built-in web server. They cover a multi-step search → result → job page → application form flow; a submit click the user denies, confirmed from the server log that nothing was posted; a password field that is never typed into; an injected page; 404, refused-connection and PDF-download handling; new-window links; and cancelling a page load.
 - **Screenshots.** `BUDDY_SNAPSHOT_UI=<dir>` also renders the task window and the Agent settings.

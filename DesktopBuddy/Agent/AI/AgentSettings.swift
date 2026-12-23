@@ -55,6 +55,8 @@ final class AgentSettings {
     var speakProgress: Bool { didSet { defaults.set(speakProgress, forKey: "agent.speakProgress") } }
     /// Lets Bimo use the web through its own Chrome profile.
     var webEnabled: Bool { didSet { defaults.set(webEnabled, forKey: "agent.webEnabled") } }
+    /// Lets Bimo look at and operate other apps (macOS Accessibility must be allowed too).
+    var appsEnabled: Bool { didSet { defaults.set(appsEnabled, forKey: "agent.appsEnabled") } }
     /// Shows Bimo's browser window while it works (otherwise Chrome runs without a window).
     var browserShowsWindow: Bool { didSet { defaults.set(browserShowsWindow, forKey: "agent.browserShowsWindow") } }
 
@@ -70,6 +72,7 @@ final class AgentSettings {
         maxTokens = defaults.object(forKey: "agent.maxTokens") as? Int ?? 1_500_000
         speakProgress = defaults.object(forKey: "agent.speakProgress") as? Bool ?? true
         webEnabled = defaults.object(forKey: "agent.webEnabled") as? Bool ?? true
+        appsEnabled = defaults.object(forKey: "agent.appsEnabled") as? Bool ?? true
         browserShowsWindow = defaults.object(forKey: "agent.browserShowsWindow") as? Bool ?? true
     }
 

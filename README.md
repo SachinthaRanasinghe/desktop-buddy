@@ -69,7 +69,8 @@ Bimo can also do real tasks on your Mac: organize folders, read documents, resea
 - Bimo asks before reading or changing your folders. Trash and anything that sends, submits, publishes or buys is asked every time.
 - Outputs and reports go to `~/Documents/Bimo/Tasks/<date> <task>/`.
 - **Web research** happens in Bimo's own Chrome profile, never your personal one. Sign in there only to sites you want Bimo to use. Bimo never types passwords or payment details, asks every time before anything that sends, submits, applies or buys, and only reads on LinkedIn. Requires Google Chrome.
-- App control and Claude Code come in later phases.
+- **Other apps** (new, not yet widely tested): Bimo can operate apps such as Notes or TextEdit, once you allow Accessibility in macOS. Bimo asks for each app, and every time before sending, deleting, replacing text or saving a new file.
+- Claude Code comes in a later phase.
 
 See [docs/AGENT.md](docs/AGENT.md).
 
@@ -83,7 +84,7 @@ The companion works fully offline. Everything below is true whenever Agent mode 
 - It only knows how long it has been since your last input, and that the frontmost app changed. App names are never stored.
 - It needs no Accessibility, Input Monitoring or Screen Recording permission.
 
-With Agent mode on and the free local model, your task requests and files stay on your Mac. With an online provider, your task requests, and the file names, file text and web pages Bimo reads for them, are sent to that provider. Websites Bimo visits see an ordinary Chrome browser with Bimo's profile. Bimo never reads anything outside your home folder, ~/Library, keys, `.env` files or credential folders.
+With Agent mode on and the free local model, your task requests and files stay on your Mac. With an online provider, your task requests, and the file names, file text, web pages and app windows Bimo reads for them, are sent to that provider. Websites Bimo visits see an ordinary Chrome browser with Bimo's profile. Bimo looks at an app only after you approve that app, and never at your browsers, terminals or password managers. Its file tools never read anything outside your home folder, ~/Library, keys, `.env` files or credential folders.
 
 Your tasks and focus history are stored in `~/Library/Application Support/DesktopBuddy/data.json`.
 

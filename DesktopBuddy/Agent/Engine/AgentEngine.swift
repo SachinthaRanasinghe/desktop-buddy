@@ -26,6 +26,8 @@ final class AgentEngine {
     let paths: PathPolicy
     /// Bimo's browser (nil when browsing is not available, e.g. in some tests).
     @ObservationIgnored let browser: BrowserService?
+    /// Operates other apps (nil when not available, e.g. in some tests).
+    @ObservationIgnored let apps: AppControlService?
     @ObservationIgnored let store: TaskStore
     @ObservationIgnored private let tools: [String: AgentTool]
     @ObservationIgnored private let toolSpecs: [AIToolSpec]
@@ -43,7 +45,7 @@ final class AgentEngine {
 
     init(store: TaskStore, gate: PermissionGate, log: ActivityLog, memory: AgentMemory, workspace: AgentWorkspace,
          paths: PathPolicy = PathPolicy(), tools: [AgentTool]? = nil, browser: BrowserService? = nil,
-         makeProvider: @escaping () throws -> AIProvider, currentBudget: @escaping () -> TaskBudget) {
+         apps: AppControlService? = nil, makeProvider: @escaping () throws -> AIProvider, currentBudget: @escaping () -> TaskBudget) {
         self.store = store
         self.gate = gate
         self.log = log
@@ -51,7 +53,9 @@ final class AgentEngine {
         self.workspace = workspace
         self.paths = paths
         self.browser = browser
-        let tools = tools ?? (ToolRegistry.phase1() + (browser == nil ? [] : ToolRegistry.browser()))
+        self.apps = apps
+        let tools = tools ?? (ToolRegistry.phase1() + (browser == nil ? [] : ToolRegistry.browser())
+                              + (apps == nil ? [] : ToolRegistry.apps()))
         self.tools = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
         self.toolSpecs = tools.map(\.spec)
         self.makeProvider = makeProvider
@@ -158,6 +162,7 @@ final class AgentEngine {
             self.worker = nil
             self.stopRequests[next.id] = nil
             self.gate.grants.endTask(next.id)
+            if self.task(next.id)?.status.isFinished ?? true { self.apps?.endTask(next.id) }
             if let browser = self.browser, self.task(next.id)?.status.isFinished ?? true {
                 await browser.closeTab(for: next.id)
             }
@@ -214,6 +219,8 @@ final class AgentEngine {
         }
         store.saveConversation(conversation, for: id)
 
+        let small = (provider.contextLimit ?? .max) <= 32_768
+        let offered = offeredTools(for: task.request, small: small)
         var nudges = 0
         var repeatsSkipped = 0
         do {
@@ -230,9 +237,8 @@ final class AgentEngine {
                 }
 
                 var sent = conversation
-                let small = (provider.contextLimit ?? .max) <= 32_768
                 let system = AgentPrompts.system(compact: small)
-                let specs = small ? toolSpecs.map(\.compact) : toolSpecs
+                let specs = offered
                 if let limit = provider.contextLimit {
                     sent = ContextFitter.fit(conversation, contextTokens: limit, system: system, tools: specs,
                                             reserveForReply: OllamaProvider.replyTokens)
@@ -320,6 +326,16 @@ final class AgentEngine {
         }
     }
 
+    /// The tools described to the AI for this task.
+    private func offeredTools(for request: String, small: Bool) -> [AIToolSpec] {
+        var leftOut: Set<String> = apps?.allowed == true ? [] : ToolRegistry.appToolNames
+        if small, let apps, apps.allowed {
+            leftOut = ToolRegistry.leftOutForSmallModel(request: request, mentionsApp: apps.isMentioned(in: request))
+        }
+        let specs = toolSpecs.filter { !leftOut.contains($0.name) }
+        return small ? specs.map(\.compact) : specs
+    }
+
     /// Pure lookups whose result does not change unless something else changed.
     static let lookupTools: Set<String> = ["web_search", "open_page", "read_file", "recall"]
     static let maxRepeats = 6
@@ -361,7 +377,7 @@ final class AgentEngine {
         guard let task = task(taskID) else { throw CancellationError() }
         let input = ToolInput(raw: call.input.coerced(to: tool.schema))
         let context = ToolContext(taskID: taskID, outputFolder: URL(fileURLWithPath: task.outputFolder), paths: paths,
-                                  workspace: workspace, memory: memory, browser: browser,
+                                  workspace: workspace, memory: memory, browser: browser, apps: apps,
                                   compactPages: (currentContextLimit ?? .max) <= 32_768,
                                   visitedPages: task.visitedSites ?? [])
         let summary = Redactor.redact(tool.summary(input, context))
@@ -453,6 +469,7 @@ final class AgentEngine {
             var sites = t.visitedSites ?? []
             for site in result.websites where !site.isEmpty && !sites.contains(site) && sites.count < 300 { sites.append(Redactor.redact(site)) }
             if !sites.isEmpty { t.visitedSites = sites }
+            for app in result.apps where t.usedApps?.contains(app) != true { t.usedApps = (t.usedApps ?? []) + [app] }
             switch result.control {
             case .setPlan(let understanding, let steps):
                 t.understanding = Redactor.redact(understanding)
@@ -521,7 +538,7 @@ final class AgentEngine {
         case .started:
             // The app stopped in the middle of this step. Look at the disk instead of guessing.
             let context = ToolContext(taskID: taskID, outputFolder: URL(fileURLWithPath: task.outputFolder), paths: paths,
-                                      workspace: workspace, memory: memory, browser: browser,
+                                      workspace: workspace, memory: memory, browser: browser, apps: apps,
                                   compactPages: (currentContextLimit ?? .max) <= 32_768,
                                   visitedPages: task.visitedSites ?? [])
             let done = tools[call.name].flatMap { $0.alreadyDone(ToolInput(raw: call.input.coerced(to: $0.schema)), context) }
@@ -539,6 +556,8 @@ final class AgentEngine {
                 updated.state = .notRunInterrupted
                 text = ToolRegistry.browserToolNames.contains(call.name)
                     ? "It is unknown whether this browser action happened before the interruption (the page may have changed). Open or read the page again to check. Never repeat anything that sends, submits, applies or buys without asking the user."
+                    : ToolRegistry.appToolNames.contains(call.name)
+                    ? "It is unknown whether this app action happened before the interruption. Use open_app and look before doing anything again. Never repeat anything that sends, deletes or saves without asking the user."
                     : "It is unknown whether this step completed before the interruption. Check the current state before repeating it."
             }
             updated.resultForModel = text
@@ -601,7 +620,7 @@ final class AgentEngine {
             understood: task.understanding ?? "No plan was recorded.",
             summary: Redactor.redact(claim.summary),
             stepsCompleted: workSteps.filter { $0.state == .succeeded || $0.state == .alreadyDone }.map(\.summary),
-            appsUsed: appsUsed(workSteps),
+            appsUsed: appsUsed(workSteps, task),
             websites: task.visitedSites ?? [],
             filesCreated: task.outputs.map(\.path),
             filesModified: task.modifiedPaths.filter { p in !task.outputs.contains { $0.path == p } },
@@ -630,8 +649,8 @@ final class AgentEngine {
         }
     }
 
-    private func appsUsed(_ steps: [TaskStep]) -> [String] {
-        var apps: [String] = []
+    private func appsUsed(_ steps: [TaskStep], _ task: AgentTask) -> [String] {
+        var apps = task.usedApps ?? []
         if steps.contains(where: { $0.tool == "open_item" && $0.state == .succeeded }) { apps.append("Finder / default app (open_item)") }
         if steps.contains(where: { ToolRegistry.browserToolNames.contains($0.tool) && $0.state == .succeeded }) {
             apps.append("Google Chrome (Bimo's own profile)")
@@ -648,7 +667,7 @@ final class AgentEngine {
         task.report = TaskReport(
             outcome: status, requested: task.request, understood: task.understanding ?? "No plan was recorded.",
             summary: reason, stepsCompleted: workSteps.filter { $0.state == .succeeded }.map(\.summary),
-            appsUsed: appsUsed(workSteps), websites: task.visitedSites ?? [], filesCreated: task.outputs.map(\.path), filesModified: task.modifiedPaths,
+            appsUsed: appsUsed(workSteps, task), websites: task.visitedSites ?? [], filesCreated: task.outputs.map(\.path), filesModified: task.modifiedPaths,
             decisions: [], successes: workSteps.filter { $0.mutating && $0.state == .succeeded }.map(\.summary),
             failures: workSteps.filter { $0.state == .failed }.map { "\($0.summary): \($0.error ?? "failed")" },
             incomplete: task.plan.filter { $0.state != .done }.map(\.text),

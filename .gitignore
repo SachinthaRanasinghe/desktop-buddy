@@ -26,3 +26,6 @@ DesktopBuddy.xcodeproj/
 
 # Release artifacts
 dist/
+
+# Your own signing identity
+Config/Signing.local.xcconfig

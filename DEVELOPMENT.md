@@ -1,6 +1,24 @@
 # Development log
 
-## Latest change (2026-12-21): Phase 2 follow-up, making the free model reliable
+## Latest change (2026-12-23): Agent mode, Phase 3 (operating other apps)
+
+Built, on the same branch. Design: [docs/AGENT.md](docs/AGENT.md#other-apps-phase-3).
+- `MacAppDriver` on the Accessibility API, 7 app tools, `AppPolicy`, per-app permissions ("look" and "operate" are separate) and a new always-ask category for delete, replace, save and confirm.
+- An Apps section in Settings, a smoke mode (`BUDDY_APP_SMOKE`), apps listed in task reports.
+- Signing moved to `Config/Signing.xcconfig`, with an optional local identity so macOS permissions survive rebuilds.
+
+Verified:
+- 150 tests pass (18 new). The real driver reads, clicks and types in a real window of the test process. The rest use a pretend app: denied sends are never pressed, a button that changes while the user is asked is not pressed, passwords are never typed.
+- Without Accessibility, the tools explain what is missing and open nothing. The Settings section renders.
+
+Not yet verified:
+- **Operating any other app for real** (TextEdit, Notes and so on), including menus, key presses, lists, save windows and Electron apps. This needs the Accessibility permission, which only the user can give.
+- An AI-driven app task, and the "Allow…" button clicked by hand.
+- A local signing identity.
+
+Known: `BrowserIntegrationTests.multiStepFlow…` ended the test process once, before any Phase 3 change, and passed in every run since. Cause unknown.
+
+## Earlier (2026-12-21): Phase 2 follow-up, making the free model reliable
 
 Commits `cc96309` and the one after it. Each fix comes from a real run with `qwen3.5:4b` on the M1 with 8 GB:
 - **Wrong output place.** Writes inside Bimo's workspace must go to this task's output folder. The first message lists the places the user named. Task folder names end on a whole word, because the model "completed" a cut-off name ("…Stripe, Sho" became "…Shopify, Figma and Notion") and then missed the folder.
@@ -176,12 +194,12 @@ Hanging below the menu bar covered window close buttons, so Bimo now lives insid
 
 ## Current phase
 
-Agent mode Phase 1 (foundation) is done and committed. Phase 2 (browser) is built and tested against a local site and the real web. With the free local model, file tasks now complete correctly; an AI-driven web research run has not completed yet on the 8 GB test Mac.
+Agent mode Phase 1 (foundation) is done and committed. Phase 2 (browser) is built and tested against a local site and the real web. Phase 3 (operating other apps) is built and unit-tested, but not yet tried on other apps. With the free local model, file tasks now complete correctly; an AI-driven web research run has not completed yet on the 8 GB test Mac.
 
 ## Build status
 
 - Debug and Release builds: passing, 0 compiler warnings (Xcode 27.2, Swift 6 language mode)
-- Unit tests: 132 passing in 28 suites (Swift Testing), 6 of them drive real headless Chrome
+- Unit tests: 150 passing in 31 suites (Swift Testing), 6 of them drive real headless Chrome
 - Tested on: Apple Silicon, macOS 27
 - Measured: about 5% CPU and about 73 MB memory when idle; about 3% while napping
 

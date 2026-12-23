@@ -63,6 +63,8 @@ struct ToolResult {
     var control: ToolControl?
     /// Web addresses this step visited (for the report).
     var websites: [String] = []
+    /// Apps this step used (for the report).
+    var apps: [String] = []
 
     static func error(_ message: String) -> ToolResult { ToolResult(forModel: message, isError: true) }
 }
@@ -75,6 +77,7 @@ struct ToolContext {
     let workspace: AgentWorkspace
     let memory: AgentMemory
     var browser: BrowserService? = nil
+    var apps: AppControlService? = nil
     /// Smaller page reads for models with small context windows (local models).
     var compactPages = false
     /// Web addresses this task has opened so far (for checking that cited sources were really read).
@@ -154,4 +157,19 @@ enum ToolRegistry {
     }
 
     static let browserToolNames: Set<String> = Set(browser().map(\.name))
+
+    /// Phase 3 adds operating other apps.
+    static func apps() -> [AgentTool] {
+        [ListAppsTool(), OpenAppTool(), ReadAppTool(), ClickInAppTool(), TypeInAppTool(), PressAppKeysTool(), ChooseMenuTool()]
+    }
+
+    static let appToolNames: Set<String> = Set(apps().map(\.name))
+
+    /// Tools to leave out for a model with a small memory, where every tool description costs room for the task itself:
+    /// the app tools unless the request is about an app, and then the browser unless it also mentions the web.
+    static func leftOutForSmallModel(request: String, mentionsApp: Bool) -> Set<String> {
+        guard mentionsApp else { return appToolNames }
+        let web = #"\b(web|websites?|sites?|online|internet|search|research|look up|browse|browser|download|https?|links?|news|jobs?|compan(y|ies))\b|\.(com|org|net|io)\b"#
+        return request.range(of: web, options: [.regularExpression, .caseInsensitive]) == nil ? browserToolNames : []
+    }
 }

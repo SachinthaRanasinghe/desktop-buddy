@@ -156,6 +156,8 @@ struct AgentTask: Codable, Identifiable, Equatable, Sendable {
     var providerName: String?
     /// Web addresses visited (optional so tasks saved before Phase 2 still load).
     var visitedSites: [String]?
+    /// Apps operated (optional so tasks saved before Phase 3 still load).
+    var usedApps: [String]?
 
     var lastSuccessfulStep: TaskStep? { steps.last { $0.state == .succeeded || $0.state == .alreadyDone } }
 

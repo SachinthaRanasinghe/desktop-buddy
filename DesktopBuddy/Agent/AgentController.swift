@@ -10,6 +10,8 @@ final class AgentController {
     private(set) var engine: AgentEngine?
     /// Bimo's browser; nil until Agent mode is on, or when Chrome is not installed.
     private(set) var browser: BrowserService?
+    /// Operates other apps, once macOS allows it.
+    private(set) var apps: AppControlService?
     /// Last provider problem, shown in the task window.
     private(set) var setupProblem: String?
 
@@ -56,11 +58,14 @@ final class AgentController {
                 : nil
             browser?.allowed = settings.webEnabled
             self.browser = browser
+            let apps = AppControlService(driver: MacAppDriver())
+            apps.allowed = settings.appsEnabled
+            self.apps = apps
             let engine = AgentEngine(store: TaskStore(root: support.appendingPathComponent("tasks", isDirectory: true)),
                                      gate: PermissionGate(grants: grants),
                                      log: ActivityLog(fileURL: support.appendingPathComponent("activity.jsonl")),
                                      memory: AgentMemory(fileURL: support.appendingPathComponent("memory.json")),
-                                     workspace: workspace, paths: paths, browser: browser,
+                                     workspace: workspace, paths: paths, browser: browser, apps: apps,
                                      makeProvider: { [weak self] in
                                          guard let self else { throw AIError.notConfigured("Agent mode is off") }
                                          return try self.makeProvider()
@@ -106,6 +111,8 @@ final class AgentController {
         browser?.allowed = settings.webEnabled
         browser?.launcher.mode = settings.browserShowsWindow ? .window : .hidden
     }
+
+    func appSettingsChanged() { apps?.allowed = settings.appsEnabled }
 
     /// Opens Bimo's browser in a window so the user can sign in to sites themselves.
     func openBrowserForSignIn() async -> String? {
