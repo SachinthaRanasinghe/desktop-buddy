@@ -90,6 +90,12 @@ struct ChromeLauncher {
         throw BrowserError.launchFailed("Chrome started but did not get ready within 45 seconds. Your Mac may be low on memory; close some apps and try again.")
     }
 
+    /// The local DevTools port Chrome last used with this profile.
+    var savedPort: Int? {
+        (try? String(contentsOf: profileFolder.appendingPathComponent("DevToolsActivePort"), encoding: .utf8))?
+            .split(whereSeparator: \.isNewline).first.flatMap { Int($0) }
+    }
+
     /// The endpoint of a Chrome already running with this profile, if it answers.
     func runningEndpoint() async -> URL? {
         let portFile = profileFolder.appendingPathComponent("DevToolsActivePort")

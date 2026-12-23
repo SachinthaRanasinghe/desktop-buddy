@@ -231,6 +231,22 @@ final class BrowserTab {
     var reopenNote: String?
     /// Pages this tab tried to open in new windows (target id → address).
     var popups: [String: String] = [:]
+    /// Messages the page showed in a pop-up dialog since the last read.
+    var dialogs: [String] = []
+    /// Script errors and files that did not load since the last read.
+    private(set) var problems: [String] = []
+    /// Set while showing one of Bimo's own projects: page errors are then reported with every read.
+    var reportsProblems = false
+    /// The local address of a page Bimo built itself. Its buttons and forms reach nobody, so they need no extra question.
+    var ownPages: String?
+    var showsOwnPage: Bool { ownPages.map { currentURL?.hasPrefix($0) == true } ?? false }
+
+    func takeProblems() -> [String] { defer { problems = [] }; return problems }
+    private func addProblem(_ text: String) {
+        let text = String(text.prefix(300))
+        if problems.count < 20, !problems.contains(text) { problems.append(text) }
+    }
+
     /// What each element looked like when its permission was decided, to catch pages that changed since.
     var judged: [Int: ElementInfo] = [:]
 
@@ -270,7 +286,22 @@ final class BrowserTab {
             if params["frameId"]?.stringValue == mainFrameID { navigationStarted = true }
         case "Page.frameStoppedLoading":
             if params["frameId"]?.stringValue == mainFrameID { loadingFrames = max(0, loadingFrames - 1) }
+        case "Page.javascriptDialogOpening":
+            // An open dialog blocks the page. Close it: messages with OK, questions with Cancel.
+            let type = params["type"]?.stringValue ?? "alert"
+            if type != "beforeunload", dialogs.count < 10 {
+                dialogs.append("\(params["message"]?.stringValue?.prefix(300) ?? "")" + (type == "alert" ? "" : " (a question; answered Cancel)"))
+            }
+            Task { [weak self] in _ = try? await self?.send("Page.handleJavaScriptDialog", ["accept": .bool(type == "alert" || type == "beforeunload")], timeout: 5) }
+        case "Runtime.exceptionThrown":
+            let details = params["exceptionDetails"]
+            addProblem("Script error: " + (details?["exception"]?["description"]?.stringValue ?? details?["text"]?.stringValue ?? "unknown"))
+        case "Runtime.consoleAPICalled":
+            guard params["type"]?.stringValue == "error" else { return }
+            addProblem("Console error: " + (params["args"]?.arrayValue ?? []).compactMap { $0["value"]?.stringValue ?? $0["description"]?.stringValue }.joined(separator: " "))
         case "Network.responseReceived":
+            if let response = params["response"], let status = response["status"]?.intValue, status >= 400,
+               let url = response["url"]?.stringValue, !url.hasSuffix("/favicon.ico") { addProblem("Not loaded (HTTP \(status)): \(url)") }
             guard params["type"]?.stringValue == "Document", params["frameId"]?.stringValue == mainFrameID,
                   let response = params["response"] else { return }
             documentStatus = (response["url"]?.stringValue ?? "", response["status"]?.intValue ?? 0, response["mimeType"]?.stringValue ?? "")
@@ -312,6 +343,10 @@ final class BrowserTab {
         try await service.pace(for: WebPolicy.site(of: url))
         documentStatus = nil
         judged = [:]
+        problems = []
+        dialogs = []
+        reportsProblems = false
+        ownPages = nil
         let downloadsBefore = service.downloadCount
         let result = try await send("Page.navigate", ["url": .string(url.absoluteString)], timeout: timeout + 15)
         if let error = result["errorText"]?.stringValue, !error.isEmpty {

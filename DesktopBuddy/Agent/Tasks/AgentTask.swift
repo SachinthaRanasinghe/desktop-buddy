@@ -74,6 +74,8 @@ struct TaskStep: Codable, Equatable, Identifiable, Sendable {
     var endedAt: Date?
     /// What the model was told. Kept so a resumed task can answer the model without re-running.
     var resultForModel: String?
+    /// What a long step is doing right now ("Writing index.html").
+    var activity: String?
     var error: String?
     var verification: String?
 }

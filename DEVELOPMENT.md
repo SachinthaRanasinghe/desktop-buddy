@@ -1,18 +1,24 @@
 # Development log
 
-## Latest change (2026-12-23): Agent mode, Phase 4 (building software), first part
+## Latest change (2026-12-23): Agent mode, Phase 4 (building software)
 
-Branch `feature/agent-mode-phase4`. Design: [docs/AGENT.md](docs/AGENT.md#building-software-phase-4-first-part).
-- `build_software` hands a project in `~/Documents/Bimo/Projects` to the user's Claude Code, which can only read and edit files there. Asked per project; on/off in Settings.
-- Phase 3 fix: with the screen locked, macOS answers with the app instead of its windows, and Bimo reported an open window. Now the tools say the Mac is locked.
+Branch `feature/agent-mode-phase4`. Design and limits: [docs/AGENT.md](docs/AGENT.md#building-software-phase-4).
+- `build_software`: the user's Claude Code writes or changes a project, in Bimo's Projects folder or in a clean Git project of the user's.
+- `run_project`: one approved command at a time, in macOS's sandbox. `preview_project`: opens the page in Bimo's browser and reports script errors.
+- Long steps show what they are doing. A failed last command or a page with errors keeps a task from counting as completed.
+- The browser closes pop-up messages (alert, confirm) that used to block a page, and reports them.
+- Phase 3 fix: with the screen locked, the app tools say so instead of reporting an open window.
 
 Verified:
-- 159 tests: 157 run normally. The live Claude Code test runs on request; the real-window test is skipped while the screen is locked (it was locked for the last full run).
-- Real Claude Code through Bimo's engine (scripted AI): created a page, then changed it in a continued conversation; both confirmed on disk. With the same options from a shell: no command tool, reading a file outside the folder refused, no API key used.
+- 171 tests; the two live Claude Code tests run only on request (`TEST_RUNNER_BUDDY_LIVE_CLAUDE=1`), the real-window test needs an unlocked screen. All pass.
+- The sandbox against real attempts: reading and writing outside, links, clipboard, screen, Finder, `open`, `launchctl`, signals, Git hooks, network.
+- Real Claude Code with a scripted AI: build, `npm test`, open the page, fill it in, press Calculate, right answer. A planted `.env` stayed unread.
+- A whole task driven by a free online model (tip calculator, `~/BimoTest`), including being killed and resumed. It led to these fixes: servers are refused, commands end when Bimo dies, forms on Bimo's own pages need no extra question, pages must open by double-click.
 
 Not yet done:
-- Running, testing or previewing what was built; working on existing projects outside Bimo's folder; showing progress during a long run.
-- A build started by Bimo's own AI model. Settings switch not clicked by hand.
+- A build driven by the local model; `build_software` with real Claude Code on an existing project (tested with a stand-in).
+- The Settings switch and the permission card for commands have not been clicked by hand.
+- Swift packages and Xcode projects cannot be built in the sandbox. Node or Python apps that are servers cannot be previewed.
 
 ## Earlier (2026-12-23): Agent mode, Phase 3 (operating other apps)
 

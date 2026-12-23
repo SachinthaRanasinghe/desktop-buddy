@@ -79,6 +79,8 @@ struct ToolContext {
     var browser: BrowserService? = nil
     var apps: AppControlService? = nil
     var coder: ClaudeCode? = nil
+    /// Shows what a long step is doing.
+    var activity: (String) -> Void = { _ in }
     /// Smaller page reads for models with small context windows (local models).
     var compactPages = false
     /// Web addresses this task has opened so far (for checking that cited sources were really read).
@@ -170,12 +172,19 @@ enum ToolRegistry {
     /// the app tools unless the request is about an app, and then the browser unless it also mentions the web.
     static func leftOutForSmallModel(request: String, mentionsApp: Bool) -> Set<String> {
         let code = #"\b(code|coding|program|software|script|website|web ?app|web ?page|game|project|claude code|build|develop|bug|html|css|javascript|typescript|python|swift|react)\b"#
-        let noCode: Set<String> = request.range(of: code, options: [.regularExpression, .caseInsensitive]) == nil ? [codingToolName] : []
-        return noCode.union(leftOutAppsOrBrowser(request: request, mentionsApp: mentionsApp))
+        let research = #"\b(search|research|look up|online|internet|download|news)\b|https?:"#
+        let isCode = request.range(of: code, options: [.regularExpression, .caseInsensitive]) != nil
+        let isResearch = request.range(of: research, options: [.regularExpression, .caseInsensitive]) != nil
+        // For software the browser is only needed to try pages out, unless the request also asks to look something up.
+        let extra: Set<String> = !isCode ? codingToolNames : isResearch ? [] : ["web_search", "open_page", "download_file", "go_back"]
+        return extra.union(leftOutAppsOrBrowser(request: request, mentionsApp: mentionsApp))
     }
 
     /// Phase 4: building software.
-    static let codingToolName = "build_software"
+    static func coding(browser: Bool) -> [AgentTool] {
+        [BuildSoftwareTool(), RunProjectTool()] + (browser ? [PreviewProjectTool()] : [])
+    }
+    static let codingToolNames: Set<String> = Set(coding(browser: true).map(\.name))
 
     private static func leftOutAppsOrBrowser(request: String, mentionsApp: Bool) -> Set<String> {
         guard mentionsApp else { return appToolNames }

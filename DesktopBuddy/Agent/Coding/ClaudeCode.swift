@@ -16,6 +16,13 @@ final class ClaudeCode {
     var model = "sonnet"
     let executable: URL?
     private let timeout: Double
+    /// Runs and tests what was built.
+    let runner = ProjectRunner()
+    private var previews: [UUID: PreviewServer] = [:]
+    /// Pages looked at per task, so that later changes can be reported as not looked at again.
+    private(set) var previewed: [UUID: Set<String>] = [:]
+    /// The user's own projects a task has already started changing.
+    private var opened: [UUID: Set<String>] = [:]
 
     init(executable: URL? = ClaudeCode.find(), timeout: Double = 30 * 60) {
         self.executable = executable
@@ -28,11 +35,44 @@ final class ClaudeCode {
             .first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
     }
 
+    func hasOpened(_ folder: URL, task: UUID) -> Bool { opened[task]?.contains(folder.path) == true }
+    func markOpened(_ folder: URL, task: UUID) { opened[task, default: []].insert(folder.path) }
+
+    /// The address of `page` (a real path) in a preview of `root`.
+    func preview(_ page: String, root: String, task: UUID) async throws -> URL {
+        let server: PreviewServer
+        if let current = previews[task], current.root == root { server = current } else {
+            previews.removeValue(forKey: task)?.stop()
+            server = try PreviewServer(root: root)
+            try await server.start()
+            previews[task] = server
+        }
+        previewed[task, default: []].insert(page)
+        var address = URLComponents()
+        address.scheme = "http"
+        address.host = "127.0.0.1"
+        address.port = Int(server.port)
+        address.path = String(page.dropFirst(root.count))
+        guard let url = address.url else { throw ToolError.failed("The page has no usable address.") }
+        return url
+    }
+
+    func isPreview(_ address: String) -> Bool { previews.values.contains { address.hasPrefix("http://127.0.0.1:\($0.port)/") } }
+
+    func endTask(_ id: UUID) {
+        previews.removeValue(forKey: id)?.stop()
+        previewed[id] = nil
+        opened[id] = nil
+    }
+
+    /// Files Claude Code must not open even inside a project: secrets, and what Git would run later.
+    static let offLimits = ["Read(**/.env)", "Read(**/.env.*)", "Edit(**/.env)", "Edit(**/.env.*)", "Edit(**/.git/**)"]
+
     /// No commands, no web, no personal settings, plugins or MCP servers; anything that would ask is refused.
     func arguments(continuing: Bool) -> [String] {
         ["--print", "--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config",
          "--tools", "Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits", "--permission-prompts", "none",
-         "--model", model] + (continuing ? ["--continue"] : [])
+         "--disallowedTools", Self.offLimits.joined(separator: ","), "--model", model] + (continuing ? ["--continue"] : [])
     }
 
     /// Only what the program needs. API keys in Bimo's environment are left out, so the user's own sign-in is used.
@@ -42,7 +82,8 @@ final class ClaudeCode {
         return env
     }
 
-    func run(_ instructions: String, in folder: URL, continuing: Bool) async throws -> CodingRun {
+    func run(_ instructions: String, in folder: URL, continuing: Bool,
+             activity: @escaping (String) -> Void = { _ in }) async throws -> CodingRun {
         guard let executable else { throw ToolError.failed("Claude Code is not installed.") }
         let process = Process(), input = Pipe(), output = Pipe(), errors = Pipe()
         process.executableURL = executable
@@ -60,10 +101,26 @@ final class ClaudeCode {
             running.stop(timedOut: true)
         }
         defer { timer.cancel() }
+        let (news, report) = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let listener = Task { for await line in news { if let item = Self.activity(line) { activity(item) } } }
+        defer { report.finish(); listener.cancel() }
         return try await withTaskCancellationHandler {
             // Read both pipes while it runs, so a full pipe can never block it.
             async let problems = offMain { String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) }
-            async let transcript = offMain { String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) }
+            async let transcript = offMain {
+                var all = Data(), seen = 0
+                while true {
+                    let part = output.fileHandleForReading.availableData
+                    if part.isEmpty { break }
+                    all.append(part)
+                    while let end = all[seen...].firstIndex(of: 10) {
+                        let line = String(decoding: all[seen..<end], as: UTF8.self)
+                        if line.contains("\"tool_use\"") { report.yield(line) }
+                        seen = end + 1
+                    }
+                }
+                return String(decoding: all, as: UTF8.self)
+            }
             try await offMain {
                 try? input.fileHandleForWriting.write(contentsOf: Data(instructions.utf8))
                 try? input.fileHandleForWriting.close()
@@ -80,6 +137,20 @@ final class ClaudeCode {
         }
     }
 
+    /// What Claude Code is doing, from one line of its stream: "Writing index.html".
+    static func activity(_ line: String) -> String? {
+        guard let value = try? JSONValue.parse(line), value["type"]?.stringValue == "assistant",
+              let call = value["message"]?["content"]?.arrayValue?.last(where: { $0["type"]?.stringValue == "tool_use" }) else { return nil }
+        let file = (call["input"]?["file_path"]?.stringValue as NSString?)?.lastPathComponent
+        switch (call["name"]?.stringValue, file) {
+        case ("Write", let file?): return "Writing \(file)"
+        case ("Edit", let file?): return "Changing \(file)"
+        case ("Read", let file?): return "Reading \(file)"
+        case ("Glob", _), ("Grep", _): return "Looking through the project"
+        default: return nil
+        }
+    }
+
     /// Finds the final "result" message in the stream of JSON lines.
     static func parse(_ transcript: String) -> CodingRun? {
         for line in transcript.split(separator: "\n").reversed() {
@@ -93,13 +164,20 @@ final class ClaudeCode {
 }
 
 /// Lets a timeout or a cancelled task stop the program from any thread.
-nonisolated private final class RunningProcess: @unchecked Sendable {
+nonisolated final class RunningProcess: @unchecked Sendable {
     private let process: Process
     private let lock = NSLock()
     private var expired = false
     init(_ process: Process) { self.process = process }
 
     var timedOut: Bool { lock.withLock { expired } }
+
+    /// Ends every program still in the process's own group.
+    func stopGroup() {
+        let id = process.processIdentifier
+        // Never Bimo's own group: Foundation gives each program a new one, but do not rely on it.
+        if id > 1, id != getpgrp() { kill(-id, SIGKILL) }
+    }
 
     func stop(timedOut: Bool) {
         lock.withLock { if timedOut { expired = true } }

@@ -52,8 +52,8 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .sensitiveAppAction: "This may delete, replace or save something in the app, and might not be undoable."
         case .browser: "Bimo reads web pages in its own Chrome profile (not yours). Nothing is clicked, typed or sent."
         case .browserAction: "Bimo needs to click links and buttons or fill in fields on this site. Anything that sends, submits or buys is asked separately."
-        case .codingAgent: "Claude Code reads and edits files in this project folder only. The instructions and project files are sent to Anthropic, and it uses your Claude plan. It cannot run commands."
-        case .terminal: "Bimo needs to run a command on your Mac."
+        case .codingAgent: "Claude Code reads and edits files in this project folder only. The instructions and project files are sent to Anthropic, and it uses your Claude plan. Claude Code cannot run commands."
+        case .terminal: "The command is walled off: it can change only this project folder and cannot read your other files, control apps or use your passwords."
         case .systemSettings: "This changes how your Mac is set up."
         case .externalCommunication: "This reaches other people or services and cannot be taken back."
         }
@@ -62,7 +62,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Hard gates are asked every single time and can never be granted permanently.
     var isHardGate: Bool {
         switch self {
-        case .fileDelete, .sensitiveAppAction, .systemSettings, .externalCommunication: true
+        case .fileDelete, .sensitiveAppAction, .terminal, .systemSettings, .externalCommunication: true
         default: false
         }
     }

@@ -140,8 +140,9 @@ struct AgentSettingsView: View {
             } header: { Text("Software") } footer: {
                 Text("""
                 Claude Code has its own sign-in and uses your Claude plan, even when Bimo itself runs on the free local model. The \
-                instructions and project files are sent to Anthropic. It works only in ~/Documents/Bimo/Projects, after you approve each \
-                project, and cannot run commands.
+                instructions and project files are sent to Anthropic. It works in ~/Documents/Bimo/Projects, or in a Git project of \
+                yours that you name, after you approve each one. Bimo asks before every command it runs to test the result, and walls \
+                commands off from the rest of your Mac.
                 """)
             }
 

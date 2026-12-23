@@ -335,7 +335,7 @@ private struct StepList: View {
                     Image(systemName: symbol(step.state)).foregroundStyle(color(step.state)).frame(width: 16)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(step.summary)
-                        if let note = step.error ?? step.verification {
+                        if let note = step.error ?? step.verification ?? (step.state == .started ? step.activity : nil) {
                             Text(note).font(.caption).foregroundStyle(step.error != nil ? .red : .secondary).lineLimit(3)
                         }
                     }

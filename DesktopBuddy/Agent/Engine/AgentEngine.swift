@@ -58,7 +58,7 @@ final class AgentEngine {
         self.apps = apps
         self.coder = coder
         let tools = tools ?? (ToolRegistry.phase1() + (browser == nil ? [] : ToolRegistry.browser())
-                              + (apps == nil ? [] : ToolRegistry.apps()) + (coder == nil ? [] : [BuildSoftwareTool()]))
+                              + (apps == nil ? [] : ToolRegistry.apps()) + (coder == nil ? [] : ToolRegistry.coding(browser: browser != nil)))
         self.tools = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
         self.toolSpecs = tools.map(\.spec)
         self.makeProvider = makeProvider
@@ -165,7 +165,7 @@ final class AgentEngine {
             self.worker = nil
             self.stopRequests[next.id] = nil
             self.gate.grants.endTask(next.id)
-            if self.task(next.id)?.status.isFinished ?? true { self.apps?.endTask(next.id) }
+            if self.task(next.id)?.status.isFinished ?? true { self.apps?.endTask(next.id); self.coder?.endTask(next.id) }
             if let browser = self.browser, self.task(next.id)?.status.isFinished ?? true {
                 await browser.closeTab(for: next.id)
             }
@@ -335,7 +335,7 @@ final class AgentEngine {
         if small {
             leftOut.formUnion(ToolRegistry.leftOutForSmallModel(request: request, mentionsApp: apps?.allowed == true && apps!.isMentioned(in: request)))
         }
-        if coder?.allowed != true { leftOut.insert(ToolRegistry.codingToolName) }
+        if coder?.allowed != true { leftOut.formUnion(ToolRegistry.codingToolNames) }
         let specs = toolSpecs.filter { !leftOut.contains($0.name) }
         return small ? specs.map(\.compact) : specs
     }
@@ -380,7 +380,7 @@ final class AgentEngine {
         }
         guard let task = task(taskID) else { throw CancellationError() }
         let input = ToolInput(raw: call.input.coerced(to: tool.schema))
-        let context = ToolContext(taskID: taskID, outputFolder: URL(fileURLWithPath: task.outputFolder), paths: paths,
+        var context = ToolContext(taskID: taskID, outputFolder: URL(fileURLWithPath: task.outputFolder), paths: paths,
                                   workspace: workspace, memory: memory, browser: browser, apps: apps, coder: coder,
                                   compactPages: (currentContextLimit ?? .max) <= 32_768,
                                   visitedPages: task.visitedSites ?? [])
@@ -436,6 +436,14 @@ final class AgentEngine {
         record(step, taskID: taskID)
         if tool.isMutating { log.add(.step, "Started: \(summary)", task: taskID) }
 
+        let stepID = step.id
+        context.activity = { [weak self] text in
+            self?.update(taskID) { t in
+                guard let i = t.steps.firstIndex(where: { $0.id == stepID }), t.steps[i].state == .started else { return }
+                t.steps[i].activity = Redactor.redact(text)
+            }
+        }
+
         // 3. Run.
         let result: ToolResult
         do {
@@ -471,7 +479,7 @@ final class AgentEngine {
             }
             for path in result.modifiedPaths where !t.modifiedPaths.contains(path) { t.modifiedPaths.append(path) }
             var sites = t.visitedSites ?? []
-            for site in result.websites where !site.isEmpty && !sites.contains(site) && sites.count < 300 { sites.append(Redactor.redact(site)) }
+            for site in result.websites where !site.isEmpty && coder?.isPreview(site) != true && !sites.contains(site) && sites.count < 300 { sites.append(Redactor.redact(site)) }
             if !sites.isEmpty { t.visitedSites = sites }
             for app in result.apps where t.usedApps?.contains(app) != true { t.usedApps = (t.usedApps ?? []) + [app] }
             switch result.control {

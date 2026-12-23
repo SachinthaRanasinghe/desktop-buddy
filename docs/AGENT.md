@@ -111,16 +111,37 @@ The rules go by English button names. When the Mac's language is not English, ev
 
 **Stable signing.** macOS ties the Accessibility permission to the app's signature. The default ad-hoc signature changes with every build, so the permission is lost each time. To keep it, put your own identity in `Config/Signing.local.xcconfig` (see `Config/Signing.xcconfig`).
 
-## Building software (Phase 4, first part)
+## Building software (Phase 4)
 
-`build_software` hands a project to the Claude Code installed on the Mac.
+Bimo's AI gives the work to Claude Code, runs the result, looks at it, and sends problems back. Three tools:
 
-- **Where.** Only in `~/Documents/Bimo/Projects/<name>`. Links that lead elsewhere are refused.
-- **Limits.** Claude Code runs with `--restricted`, only the Read, Edit, Write, Glob and Grep tools, no MCP servers and no personal settings. It cannot run commands or open web pages, and anything it would ask about is refused.
-- **Account.** It uses the user's own Claude sign-in and plan. API keys in Bimo's environment are not passed on.
-- **Permission.** "Build software with Claude Code", per project. The question says that instructions and project files go to Anthropic.
-- **Checks.** Bimo compares the project's files before and after. New, changed and removed files come from the disk; Claude Code's own summary is labelled as unchecked. Nothing is run or tested yet, and reports say so.
-- **Stopping.** Stop, pause or 30 minutes end the program. Files already changed are kept.
+| Tool | What it does |
+|---|---|
+| `build_software` | Claude Code writes or changes files in one project |
+| `run_project` | Runs one command there (install, build, test) and returns the exit code and output |
+| `preview_project` | Opens a page of the project in Bimo's browser, with script errors and missing files; `click`, `type_text` and the others then work on it |
+
+**Where.** `~/Documents/Bimo/Projects/<name>`, or the path of an existing project. An existing project must be a Git project (its own `.git` folder) with nothing uncommitted when the task starts, so every change can be undone. Links that lead elsewhere are refused.
+
+**Claude Code** (`ClaudeCode.swift`)
+- Runs with `--restricted`, only the Read, Edit, Write, Glob and Grep tools, no MCP servers, and without user or project settings. It cannot run commands or open web pages. `.env` files are closed to it.
+- Uses the user's own Claude sign-in and plan. API keys in Bimo's environment are not passed on.
+- Asked per project. The question says that instructions and project files go to Anthropic.
+- Changes are read from the disk; its own summary is labelled as unchecked. The step shows what it is doing ("Writing index.html").
+
+**Commands** (`ProjectRunner.swift`)
+- Every command is asked, with its exact text. It must be one line of at most 500 characters without hidden characters.
+- Runs in macOS's sandbox. It can write only in the project and a temporary folder. It cannot read other user files, use the keychain, clipboard or screen, control or open apps, or signal other programs. Without this, code could use Bimo's own Accessibility permission.
+- No network unless asked for with `network`, and the question says so. With network, Bimo's browser port stays closed. A server that an approved command opens may be reachable from the local network until the command ends; the sandbox cannot limit that.
+- In a project that has a `.git` folder, its hooks and settings cannot be changed: Git would run them later, outside the sandbox.
+- Ends after 10 minutes, on Stop, or when Bimo quits, together with the programs it started. A program that moves itself to another process group can outlive the command; it stays sandboxed.
+- Servers and watch modes are refused, or stopped once they say they are listening and go quiet.
+- Swift packages do not build in it (`swiftc` on single files does). Tools installed only in the home folder (nvm, bun) are not visible.
+- `sandbox-exec` is marked deprecated by Apple but works on the macOS this was built on. If it stops working, commands fail rather than run without it.
+
+**Preview** (`PreviewServer.swift`). A read-only server for one project on 127.0.0.1, only while the task runs. Hidden files are not served. The page is a normal web page: its scripts can use the web. Buttons and forms on pages of Bimo's own projects need only the usual "click and type" permission; in existing projects, anything that submits or deletes is asked each time, because the page may talk to real services.
+
+**Honest results.** If the last command failed, or a page last opened with errors, the task cannot count as completed. Changed code goes back to "not run or tested".
 
 ## Safety
 

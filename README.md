@@ -70,7 +70,7 @@ Bimo can also do real tasks on your Mac: organize folders, read documents, resea
 - Outputs and reports go to `~/Documents/Bimo/Tasks/<date> <task>/`.
 - **Web research** happens in Bimo's own Chrome profile, never your personal one. Sign in there only to sites you want Bimo to use. Bimo never types passwords or payment details, asks every time before anything that sends, submits, applies or buys, and only reads on LinkedIn. Requires Google Chrome.
 - **Other apps** (new, not yet widely tested): Bimo can operate apps such as Notes or TextEdit, once you allow Accessibility in macOS. Bimo asks for each app, and every time before sending, deleting, replacing text or saving a new file.
-- **Software** (new, first version): Bimo can have your own Claude Code write small projects in `~/Documents/Bimo/Projects`. It asks for each project, uses your Claude plan and sends the project to Anthropic. Nothing it writes is run or tested yet.
+- **Software** (new): Bimo can have your own Claude Code write small projects in `~/Documents/Bimo/Projects`, or change a Git project you name. It then runs the tests, opens the page and tries it. It asks for each project and before every command, and walls commands off from the rest of your Mac. It uses your Claude plan and sends the project to Anthropic.
 
 See [docs/AGENT.md](docs/AGENT.md).
 

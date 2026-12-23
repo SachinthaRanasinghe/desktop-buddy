@@ -307,9 +307,9 @@ private func lastResult(_ request: AIRequest) -> String { request.messages.last?
         #expect(service.isMentioned(in: "open the Mail app"))
         #expect(!service.isMentioned(in: "Turn my meeting notes into a PDF"))
         #expect(!service.isMentioned(in: "Sort ~/Downloads into folders"))
-        #expect(ToolRegistry.leftOutForSmallModel(request: "Sort files", mentionsApp: false) == ToolRegistry.appToolNames.union(["build_software"]))
-        #expect(ToolRegistry.leftOutForSmallModel(request: "Add milk in Notes", mentionsApp: true) == ToolRegistry.browserToolNames.union(["build_software"]))
-        #expect(ToolRegistry.leftOutForSmallModel(request: "Research 5 companies and list them in Notes", mentionsApp: true) == ["build_software"])
+        #expect(ToolRegistry.leftOutForSmallModel(request: "Sort files", mentionsApp: false) == ToolRegistry.appToolNames.union(ToolRegistry.codingToolNames))
+        #expect(ToolRegistry.leftOutForSmallModel(request: "Add milk in Notes", mentionsApp: true) == ToolRegistry.browserToolNames.union(ToolRegistry.codingToolNames))
+        #expect(ToolRegistry.leftOutForSmallModel(request: "Research 5 companies and list them in Notes", mentionsApp: true) == ToolRegistry.codingToolNames)
         #expect(!ToolRegistry.leftOutForSmallModel(request: "Build a tip calculator website", mentionsApp: false).contains("build_software"))
 
         // An 8 GB Mac has room for about 8K tokens per prompt; the fixed part must leave space for app windows.
@@ -317,8 +317,11 @@ private func lastResult(_ request: AIRequest) -> String { request.messages.last?
             ContextFitter.estimate(AgentPrompts.compactSystem) + specs.map(\.compact).reduce(0) { $0 + ContextFitter.estimate($1.name + $1.description + $1.inputSchema.jsonString) + 10 }
         }
         let appTask = fixed((ToolRegistry.phase1() + ToolRegistry.apps()).map(\.spec)), webTask = fixed((ToolRegistry.phase1() + ToolRegistry.browser()).map(\.spec))
-        print("FIXEDPROMPT app \(appTask) web \(webTask)")
-        #expect(appTask < 5600 && webTask < 5600)
+        let request = "Build a tip calculator website"
+        let codeTask = fixed((ToolRegistry.phase1() + ToolRegistry.browser() + ToolRegistry.coding(browser: true)).map(\.spec)
+            .filter { !ToolRegistry.leftOutForSmallModel(request: request, mentionsApp: false).contains($0.name) })
+        print("FIXEDPROMPT app \(appTask) web \(webTask) code \(codeTask)")
+        #expect(appTask < 5600 && webTask < 5600 && codeTask < 5700)
 
         let off = try box(driver, [finish])
         off.engine.apps?.allowed = false

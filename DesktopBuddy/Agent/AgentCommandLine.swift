@@ -18,7 +18,7 @@ import AppKit
 ///     BUDDY_AGENT_ALLOW_SUBMIT=1                        also approve send/submit/buy prompts (default: denied)
 ///     BUDDY_AGENT_BROWSER_PROFILE=/path                 Chrome profile to use (default: a profile inside BUDDY_AGENT_STATE)
 ///     BUDDY_AGENT_BROWSER=window|hidden|headless        how Chrome runs (default hidden)
-///     BUDDY_AGENT_CODE=1                                approve Claude Code in the workspace's Projects folder
+///     BUDDY_AGENT_CODE=1                                approve Claude Code and sandboxed commands in projects
 ///     BUDDY_AGENT_APPS=TextEdit:Notes                   apps approved for looking and operating; others are denied.
 ///                                                       Send/delete/save in apps stays denied unless BUDDY_AGENT_ALLOW_SUBMIT=1
 enum AgentCommandLine {
@@ -201,7 +201,7 @@ enum AgentCommandLine {
                 case .fileDelete: return inside && allowTrash
                 case .browser, .browserAction: return allowWeb
                 case .appRead, .appControl: return allowedApps.contains(request.scope) || (request.scope == AppScope.runningList && !allowedApps.isEmpty)
-                case .codingAgent: return coder.allowed
+                case .codingAgent, .terminal: return coder.allowed
                 case .externalCommunication, .sensitiveAppAction:
                     return allowSubmit && (!AppScope.isApp(request.scope) || allowedApps.contains(request.scope))
                 default: return false
