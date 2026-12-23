@@ -425,15 +425,17 @@ nonisolated struct AXNode: @unchecked Sendable, Equatable {
         if info.label.isEmpty { info.label = [v[6], v[7]].map(Self.string).first { !$0.isEmpty } ?? "" }
         if info.label.isEmpty, info.role == "AXPopUpButton" { info.label = info.value }
         if info.label.isEmpty, ["AXRow", "AXCell", "AXButton", "AXLink", "AXMenuItem"].contains(info.role) {
-            var texts: [String] = []
-            Self.collectText(children, into: &texts, depth: 0)
+            // Pictures only name a control that has no words of its own.
+            var texts: [String] = [], pictures: [String] = []
+            Self.collectText(children, into: &texts, pictures: &pictures, depth: 0)
+            if texts.isEmpty { texts = pictures }
             info.label = texts.joined(separator: " · ")
         }
         info.label = String(info.label.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(240))
         return (info, (v[9] as? NSNumber)?.boolValue ?? false, (v[10] as? NSNumber)?.boolValue ?? false, children)
     }
 
-    private static func collectText(_ nodes: [AXNode], into texts: inout [String], depth: Int) {
+    private static func collectText(_ nodes: [AXNode], into texts: inout [String], pictures: inout [String], depth: Int) {
         guard depth < 7 else { return }
         for node in nodes.prefix(30) where texts.count < 12 {
             let v = node.values(["AXRole", "AXValue", "AXTitle", "AXDescription", "AXChildren", "AXSubrole"])
@@ -442,9 +444,9 @@ nonisolated struct AXNode: @unchecked Sendable, Equatable {
                 let text = [v[1], v[2]].map(string).first { !$0.isEmpty } ?? ""
                 if !text.isEmpty { texts.append(String(text.prefix(160))) }
             } else if role == "AXImage", case let text = string(v[3]), !text.isEmpty {
-                texts.append(text)
+                pictures.append(text)
             } else {
-                collectText(list(v[4]), into: &texts, depth: depth + 1)
+                collectText(list(v[4]), into: &texts, pictures: &pictures, depth: depth + 1)
             }
         }
     }

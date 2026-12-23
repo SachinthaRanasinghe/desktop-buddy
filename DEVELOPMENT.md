@@ -8,13 +8,16 @@ Built, on the same branch. Design: [docs/AGENT.md](docs/AGENT.md#other-apps-phas
 - Signing moved to `Config/Signing.xcconfig`, with an optional local identity so macOS permissions survive rebuilds.
 
 Verified:
-- 150 tests pass (18 new). The real driver reads, clicks and types in a real window of the test process. The rest use a pretend app: denied sends are never pressed, a button that changes while the user is asked is not pressed, passwords are never typed.
-- Without Accessibility, the tools explain what is missing and open nothing. The Settings section renders.
+- 151 tests pass (19 new). The real driver reads, clicks and types in a window of the test process; the rest use a pretend app.
+- **Real apps, through the real tools without AI** (`BUDDY_APP_SMOKE`, Accessibility allowed):
+  - TextEdit: new document by menu, typing twice (accents and emoji), bold, ⌘A, ⌘S, finding text, Cancel in the save window. Save, Return in the save window and Quit were refused without approval. With approval, closing and deleting the scratch document and quitting worked.
+  - Calculator: 7 × 6 = 42. System Settings: search works, a click was refused without approval.
+- Bugs found this way and fixed: the question for Delete in a "keep this document?" window said "saving"; a successful Quit was reported as an error; icon names and invisible characters cluttered the listing.
+- Signing with a local identity: valid, and tests pass with it.
 
 Not yet verified:
-- **Operating any other app for real** (TextEdit, Notes and so on), including menus, key presses, lists, save windows and Electron apps. This needs the Accessibility permission, which only the user can give.
-- An AI-driven app task, and the "Allow…" button clicked by hand.
-- A local signing identity.
+- **A complete AI-driven app task.** With qwen3.5:4b on the 8 GB Mac, the first prompt took 7 minutes with 7 GB of swap in use. The model correctly started with open_app; the run was then stopped at 3% free memory.
+- Electron apps, very long lists, typing by key presses, and the "Allow…" button in Settings (the same macOS prompt was shown by the smoke mode).
 
 Known: `BrowserIntegrationTests.multiStepFlow…` ended the test process once, before any Phase 3 change, and passed in every run since. Cause unknown.
 
@@ -194,12 +197,12 @@ Hanging below the menu bar covered window close buttons, so Bimo now lives insid
 
 ## Current phase
 
-Agent mode Phase 1 (foundation) is done and committed. Phase 2 (browser) is built and tested against a local site and the real web. Phase 3 (operating other apps) is built and unit-tested, but not yet tried on other apps. With the free local model, file tasks now complete correctly; an AI-driven web research run has not completed yet on the 8 GB test Mac.
+Agent mode Phase 1 (foundation) is done and committed. Phase 2 (browser) is built and tested against a local site and the real web. Phase 3 (operating other apps) works on real apps; a complete AI-driven app task is still open. With the free local model, file tasks now complete correctly; an AI-driven web research run has not completed yet on the 8 GB test Mac.
 
 ## Build status
 
 - Debug and Release builds: passing, 0 compiler warnings (Xcode 27.2, Swift 6 language mode)
-- Unit tests: 150 passing in 31 suites (Swift Testing), 6 of them drive real headless Chrome
+- Unit tests: 151 passing in 31 suites (Swift Testing), 6 of them drive real headless Chrome
 - Tested on: Apple Silicon, macOS 27
 - Measured: about 5% CPU and about 73 MB memory when idle; about 3% while napping
 

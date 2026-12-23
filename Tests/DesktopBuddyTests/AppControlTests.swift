@@ -50,7 +50,13 @@ private let mail = AppTarget(name: "Mail", bundleID: "com.apple.mail", path: "/S
         #expect(AppPolicy.judgePress(save, app: notes, english: true) == .ordinary)
         save.filePanel = "save"; save.fileName = "plan.txt"
         guard case .ask(.sensitiveAppAction, let what) = AppPolicy.judgePress(save, app: notes, english: true) else { Issue.record("save panel"); return }
-        #expect(what.contains("plan.txt"))
+        #expect(what.contains("saving “plan.txt”"))
+        // The "keep this document?" window also has a Delete button: the question must say so, not "saving".
+        save.label = "Delete"
+        guard case .ask(.sensitiveAppAction, let deleting) = AppPolicy.judgePress(save, app: notes, english: true) else { Issue.record("delete"); return }
+        #expect(deleting.contains("delete") && deleting.contains("plan.txt") && !deleting.contains("saving"))
+        save.label = "New Document"; save.filePanel = "open"
+        #expect(AppPolicy.judgePress(save, app: notes, english: true) == .ordinary)
         let settings = AppTarget(name: "System Settings", bundleID: "com.apple.systempreferences", path: "", pid: nil)
         #expect(category(AppPolicy.judgePress(button("Wi-Fi", role: "AXRow"), app: settings, english: true)) == .systemSettings)
         #expect(PermissionCategory.sensitiveAppAction.isHardGate && PermissionCategory.systemSettings.isHardGate)
@@ -137,7 +143,10 @@ final class FakeAppDriver: AppDriver {
     func installedApps() -> [AppTarget] { installed }
     func launch(_ app: AppTarget) async throws -> AppTarget { actions.append("launch \(app.name)"); var a = app; a.pid = 1; return a }
     func isRunning(_ app: AppTarget) -> Bool { running }
-    func read(_ app: AppTarget, everything: Bool, renumber: Bool) async throws -> AppSnapshot { AppSnapshot(window: "Main", items: items) }
+    func read(_ app: AppTarget, everything: Bool, renumber: Bool) async throws -> AppSnapshot {
+        guard running else { throw ToolError.failed("not running") }
+        return AppSnapshot(window: "Main", items: items)
+    }
     func element(_ ref: Int, in app: AppTarget) async -> AppElement? { items.first { $0.ref == ref }?.element }
     func focusedElement(in app: AppTarget) async -> AppElement? { focused }
     func defaultButton(in app: AppTarget) async -> AppElement? { nil }
@@ -215,6 +224,16 @@ private func lastResult(_ request: AIRequest) -> String { request.messages.last?
         let task = try await box.run("Write a mail")
         #expect(driver.actions == ["launch Mail"])
         #expect(task.steps.filter { $0.state == .denied }.count == 2)
+    }
+
+    @Test func quittingAnAppIsNotAnError() async throws {
+        let driver = FakeAppDriver()
+        driver.control(AppElement(role: "AXButton", label: "Quit"))
+        driver.onPress = { _ in driver.running = false }
+        let box = try box(driver, [ScriptedProvider.call("open_app", ["app": "Notes"]), ScriptedProvider.call("click_in_app", ["element": 1]),
+                                   { r in #expect(lastResult(r).contains("no longer running")); return try finish(r) }])
+        let task = try await box.run("Quit Notes")
+        #expect(task.steps.first { $0.tool == "click_in_app" }?.state == .succeeded)
     }
 
     @Test func controlThatChangedWhileAskingIsNotPressed() async throws {

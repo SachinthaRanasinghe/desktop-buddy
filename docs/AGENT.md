@@ -140,7 +140,7 @@ Other variables:
 - `BUDDY_AGENT_BROWSER=window|hidden|headless` sets how Chrome runs (default `hidden`). The runner uses a separate profile inside its state folder.
 
 - **Browser without AI.** `BUDDY_BROWSER_SMOKE="search:<query>|open:<url>|find:<word>|type:<field label>=<text>|click:<label>|download:<url>|shot:<name>"` runs the real browser tools step by step and prints what the AI would see.
-- **Apps without AI.** `BUDDY_APP_SMOKE="open:TextEdit|menu:File>New|type:text area=Hello|find:Hello"` runs the real app tools (needs Accessibility). `BUDDY_AGENT_APPS=TextEdit:Notes` approves apps in an AI run.
+- **Apps without AI.** Start the app with `open -n -W --env … --stdout <file>`, because from a terminal macOS checks the terminal's permission instead. `BUDDY_APP_SMOKE="allow:60|open:TextEdit|menu:File>New|type:text area=Hello|find:Hello"` runs the real app tools (needs Accessibility). `BUDDY_AGENT_APPS=TextEdit:Notes` approves apps in an AI run.
 - **App tests.** `AppControlTests` cover the rules, the engine with a pretend app, and the real driver reading, clicking and typing in a window of the test process (which needs no permission).
 - **Browser tests.** `BrowserIntegrationTests` drive real headless Chrome against `Tests/Fixtures/TestSite`, served by Python's built-in web server. They cover a multi-step search → result → job page → application form flow; a submit click the user denies, confirmed from the server log that nothing was posted; a password field that is never typed into; an injected page; 404, refused-connection and PDF-download handling; new-window links; and cancelling a page load.
 - **Screenshots.** `BUDDY_SNAPSHOT_UI=<dir>` also renders the task window and the Agent settings.

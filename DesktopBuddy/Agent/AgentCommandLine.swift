@@ -28,7 +28,7 @@ enum AgentCommandLine {
             return true
         }
         if let smoke = env["BUDDY_APP_SMOKE"] {
-            Task { @MainActor in exit(await appSmoke(smoke)) }
+            Task { @MainActor in exit(await appSmoke(smoke, allowAll: env["BUDDY_AGENT_ALLOW_SUBMIT"] == "1")) }
             return true
         }
         guard env["BUDDY_AGENT_RUN"] != nil || env["BUDDY_AGENT_RESUME"] != nil else { return false }
@@ -99,9 +99,10 @@ enum AgentCommandLine {
     }
 
     /// Drives the real app tools without an AI model:
-    ///     BUDDY_APP_SMOKE="open:<app>|read|find:<word>|menu:<File > New>|click:<label>|type:<label or kind>=<text>|keys:<cmd+n>"
-    /// Actions that ask every time (send, delete, save panels, settings) are never approved here.
-    private static func appSmoke(_ script: String) async -> Int32 {
+    /// Start it with `open -n --env … --stdout <file>`: started from a terminal, macOS checks the terminal's permission instead.
+    ///     BUDDY_APP_SMOKE="allow:<seconds>|open:<app>|read|find:<word>|menu:<File > New>|click:<label>|type:<label or kind>=<text>|keys:<cmd+n>"
+    /// Actions that ask every time (send, delete, save panels, settings) are denied unless BUDDY_AGENT_ALLOW_SUBMIT=1.
+    private static func appSmoke(_ script: String, allowAll: Bool) async -> Int32 {
         let base = URL(fileURLWithPath: NSTemporaryDirectory() + "bimo-app-smoke-\(UUID().uuidString)")
         let apps = AppControlService(driver: MacAppDriver())
         let context = ToolContext(taskID: UUID(), outputFolder: base, paths: PathPolicy(), workspace: AgentWorkspace(root: base),
@@ -113,6 +114,12 @@ enum AgentCommandLine {
             let (verb, argument) = step.firstIndex(of: ":").map { (String(step[..<$0]), String(step[step.index(after: $0)...])) } ?? (step, "")
             let name: String, input: JSONValue
             switch verb {
+            case "allow":
+                // Shows the macOS prompt, then waits for the user (seconds, default 60).
+                if !apps.driver.isTrusted { apps.driver.requestTrust() }
+                for _ in 0..<(Int(argument) ?? 60) where !apps.driver.isTrusted { try? await Task.sleep(for: .seconds(1)) }
+                say("Accessibility allowed now: \(apps.driver.isTrusted)")
+                continue
             case "list": name = "list_apps"; input = [:]
             case "open": name = "open_app"; input = ["app": .string(argument)]
             case "read": name = "read_app"; input = [:]
@@ -122,7 +129,8 @@ enum AgentCommandLine {
             case "click", "type":
                 let parts = argument.split(separator: "=", maxSplits: 1).map(String.init)
                 guard let session = apps.existingSession(for: context.taskID), let snapshot = try? await apps.read(session),
-                      let item = snapshot.items.first(where: { $0.ref != nil && ($0.element.label.contains(parts[0]) || $0.element.kind == parts[0]) })
+                      let item = snapshot.items.first(where: { $0.ref != nil && ($0.element.label == parts[0] || $0.element.kind == parts[0]) })
+                        ?? snapshot.items.first(where: { $0.ref != nil && $0.element.label.contains(parts[0]) })
                 else { say("no control “\(argument)”"); failures += 1; continue }
                 let number = JSONValue.number(Double(item.ref!))
                 name = verb == "click" ? "click_in_app" : "type_in_app"
@@ -135,7 +143,7 @@ enum AgentCommandLine {
                 let requests = try await tool.permissions(toolInput, context)
                 say("\n=== \(tool.summary(toolInput, context)) ===")
                 for r in requests { say("  permission: [\(r.category.rawValue)] \(r.action)") }
-                if requests.contains(where: { $0.category.isHardGate }) { say("  DENIED (never auto-approved)"); continue }
+                if requests.contains(where: { $0.category.isHardGate }) && !allowAll { say("  DENIED (needs BUDDY_AGENT_ALLOW_SUBMIT=1)"); continue }
                 let started = Date()
                 let result = try await tool.run(toolInput, context)
                 say("  \(result.isError ? "ERROR" : "OK") in \(String(format: "%.1f", Date().timeIntervalSince(started)))s" + (result.verification.map { " — \($0)" } ?? ""))

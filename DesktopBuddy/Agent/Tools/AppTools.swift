@@ -53,6 +53,11 @@ private func confirmSame(_ ref: Int, _ session: AppSession, _ apps: AppControlSe
     return now
 }
 
+/// Invisible text-direction marks that macOS puts around names; they only confuse the AI.
+private func visible(_ text: String) -> String {
+    String(String.UnicodeScalarView(text.unicodeScalars.filter { !(0x2066...0x2069).contains($0.value) && !(0x200E...0x200F).contains($0.value) && !(0x202A...0x202E).contains($0.value) }))
+}
+
 /// A window as the AI sees it. App content is fenced off and labelled as untrusted.
 func describeApp(_ app: AppTarget, _ snapshot: AppSnapshot, find: String? = nil, from: Int = 0, compact: Bool = false, note: String? = nil) -> String {
     var out = note.map { $0 + "\n" } ?? ""
@@ -62,7 +67,7 @@ func describeApp(_ app: AppTarget, _ snapshot: AppSnapshot, find: String? = nil,
     let valueLimit = compact ? 250 : 600, maxCharacters = compact ? 3500 : 9000
     var lines = snapshot.items.map { item -> String in
         let e = item.element
-        guard let ref = item.ref else { return String(e.value.prefix(valueLimit)) }
+        guard let ref = item.ref else { return visible(String(e.value.prefix(valueLimit))) }
         var line = "[\(ref)] \(e.kind)" + (e.label.isEmpty ? "" : " “\(e.label)”")
         if e.role == "AXCheckBox" || e.role == "AXRadioButton" || e.role == "AXSwitch" {
             line += e.value == "0" ? " (off)" : e.value == "1" ? " (on)" : ""
@@ -73,7 +78,7 @@ func describeApp(_ app: AppTarget, _ snapshot: AppSnapshot, find: String? = nil,
         if item.selected { line += " (selected)" }
         if item.focused { line += " (has the cursor)" }
         if !e.enabled { line += " (greyed out)" }
-        return line
+        return visible(line)
     }
     if let find { lines = lines.filter { $0.range(of: find, options: [.caseInsensitive, .diacriticInsensitive]) != nil } }
 
@@ -97,10 +102,12 @@ func describeApp(_ app: AppTarget, _ snapshot: AppSnapshot, find: String? = nil,
 
 /// Reads the window after an action and says whether anything visibly happened.
 private func afterAction(_ did: String, before: AppSnapshot, _ session: AppSession, _ apps: AppControlService, _ context: ToolContext) async throws -> ToolResult {
-    guard apps.driver.isRunning(session.app) else {
+    let snapshot: AppSnapshot, changed: Bool
+    do {
+        (snapshot, changed) = try await apps.readAfterAction(session, before: before)
+    } catch where !(error is CancellationError) && !apps.driver.isRunning(session.app) {
         return ToolResult(forModel: "\(did) \(session.app.name) is no longer running.", verification: "The app quit", apps: [session.app.name])
     }
-    let (snapshot, changed) = try await apps.readAfterAction(session, before: before)
     let result = changed ? "The window changed." : "Nothing visibly changed in the window, so do not assume it worked."
     return ToolResult(forModel: describeApp(session.app, snapshot, compact: context.compactPages, note: "\(did) \(result)"),
                       verification: changed ? "The window changed" : "No visible change", apps: [session.app.name])

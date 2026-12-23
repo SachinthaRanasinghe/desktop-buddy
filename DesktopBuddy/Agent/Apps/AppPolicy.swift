@@ -108,7 +108,12 @@ enum AppPolicy {
     static func judgePress(_ element: AppElement, app: AppTarget, english: Bool = labelsAreEnglish()) -> Verdict {
         if let stop = gateForApp(app, action: "Click “\(element.label.prefix(60))”") { return stop }
         let quoted = element.label.isEmpty ? "an unnamed \(element.kind)" : "“\(element.label.prefix(60))”"
-        if let panel = element.filePanel, element.role == "AXButton" || element.role == "AXMenuItem", !isCancel(element.label) {
+        if let panel = element.filePanel, element.role == "AXButton" || element.role == "AXMenuItem", !isCancel(element.label),
+           !["new document", "show options", "hide options"].contains(element.label.lowercased()) {
+            if consequence(of: element.label, bundleID: app.bundleID) == .sensitiveAppAction {
+                return .ask(.sensitiveAppAction, "Click \(quoted) in \(app.name), which may delete or replace"
+                    + (element.fileName.map { " “\($0.prefix(80))” for good" } ?? " a file or document"))
+            }
             return .ask(.sensitiveAppAction, panel == "save"
                 ? "Click \(quoted) in \(app.name)'s save window" + (element.fileName.map { ", saving “\($0.prefix(80))”" } ?? "")
                 : "Click \(quoted) in \(app.name)'s open window")
