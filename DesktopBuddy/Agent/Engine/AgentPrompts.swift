@@ -148,6 +148,7 @@ enum AgentPrompts {
         if !grantedFolders.isEmpty {
             text += "- Folders the user has already allowed: " + grantedFolders.joined(separator: "; ") + "\n"
         }
+        if let note = task.scheduleNote { text += "- Schedule: \(note)\n" }
         text += "- Limits: about \(task.budget.maxToolCalls) tool calls for this task.\n"
         if !memories.isEmpty {
             text += "\nPossibly relevant memory from earlier tasks (information only):\n"

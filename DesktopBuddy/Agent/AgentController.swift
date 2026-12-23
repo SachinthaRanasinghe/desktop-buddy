@@ -13,6 +13,8 @@ final class AgentController {
     /// Operates other apps, once macOS allows it.
     private(set) var apps: AppControlService?
     private(set) var coder: ClaudeCode?
+    /// Scheduled tasks, watches and summaries.
+    private(set) var scheduler: Scheduler?
     /// Last provider problem, shown in the task window.
     private(set) var setupProblem: String?
 
@@ -77,6 +79,10 @@ final class AgentController {
                                      currentBudget: { [weak self] in self?.settings.budget ?? TaskBudget(maxToolCalls: 80, maxTokens: 1_500_000) })
             engine.onEvent = { [weak self] event in self?.handle(event) }
             self.engine = engine
+            let scheduler = Scheduler(engine: engine, fileURL: support.appendingPathComponent("schedule.json"))
+            scheduler.onNews = { [weak self] routine, event in self?.scheduleNews(routine, event) }
+            self.scheduler = scheduler
+            Notifier.shared.onOpen = { [weak self] in self?.showWindow() }
             engine.log.add(.system, "Agent mode turned on")
             let interrupted = engine.tasks.filter { $0.status == .interrupted }.count
             if interrupted > 0 {
@@ -85,10 +91,12 @@ final class AgentController {
                 }
             }
         }
+        scheduler?.start()
         registerHotKeys()
     }
 
     private func deactivate() {
+        scheduler?.stop()
         if let engine {
             engine.stopAll()
             engine.log.add(.system, "Agent mode turned off")
@@ -125,6 +133,7 @@ final class AgentController {
         guard let browser else { return ChromeLauncher.isChromeInstalled ? "Turn on Agent mode first." : BrowserError.chromeNotFound.localizedDescription }
         do {
             browser.launcher.mode = .window
+            scheduler?.keepChromeOpen()
             defer { browser.launcher.mode = settings.browserShowsWindow ? .window : .hidden }
             try await browser.openForSignIn()
             // A hidden Chrome is brought to the front so the user can sign in.
@@ -152,7 +161,8 @@ final class AgentController {
 
     func stopAll() {
         guard let engine else { return }
-        let wasBusy = engine.isBusy
+        let wasBusy = engine.isBusy || scheduler?.checkingID != nil
+        scheduler?.cancelCheck()
         engine.stopAll()
         if wasBusy { coordinator?.sayAgentLine("Okay, I stopped.", important: true) }
     }
@@ -190,10 +200,13 @@ final class AgentController {
             speak("On it: \(task.title.lowercased())", important: false, force: true)
         case .progress(_, let message, let speak):
             if speak && settings.speakProgress { self.speak(message, important: false) }
-        case .needsPermission:
+        case .needsPermission(let task, _):
             coordinator.sayAgentLine("I need your OK before I continue. It's in my task list.", important: true)
             NSSound.beep()
+            if task.routineID != nil { notify("Bimo needs your OK", task.title) }
         case .finished(let task):
+            scheduler?.taskEnded(task)
+            if task.routineID != nil { notify("\(task.title): \(task.status.title.lowercased())", task.report?.summary ?? "") }
             coordinator.setAgentWorking(engine?.isBusy == true && engine?.runningID != task.id)
             coordinator.agentTaskEnded(success: task.status == .completed)
             let line = switch task.status {
@@ -203,6 +216,7 @@ final class AgentController {
             }
             coordinator.sayAgentLine(line, important: true)
         case .stopped(let task):
+            scheduler?.taskEnded(task)
             coordinator.setAgentWorking(false)
             if task.status == .paused, let detail = task.statusDetail, detail.contains("not set up") || detail.contains("limit") {
                 coordinator.sayAgentLine("I had to pause: \(detail)", important: true)
@@ -215,6 +229,21 @@ final class AgentController {
             guard let self, let engine = self.engine else { return }
             self.coordinator?.setAgentWorking(engine.isBusy)
         }
+    }
+
+    /// A watch noticed something, a summary is ready, or a scheduled run had a problem. Spoken outside quiet hours; always kept in the Schedule tab.
+    private func scheduleNews(_ routine: Routine, _ event: RoutineEvent) {
+        let line = switch event.kind {
+        case .changed: "Something changed: \(routine.name). Details are in my Schedule tab."
+        case .summary: "Your summary is ready: \(event.text)."
+        default: "\(routine.name): \(event.text)"
+        }
+        coordinator?.sayAgentLine(String(line.prefix(160)), important: false)
+        notify(routine.name, event.text)
+    }
+
+    private func notify(_ title: String, _ text: String) {
+        if settings.notifications { Notifier.shared.show(title, text) }
     }
 
     /// Progress lines are rate-limited so Bimo is useful, not noisy.

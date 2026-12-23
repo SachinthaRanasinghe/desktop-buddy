@@ -35,7 +35,7 @@ final class ComposerFocus {
 }
 
 enum AgentTab: String, CaseIterable, Identifiable {
-    case tasks = "Tasks", outputs = "Outputs", activity = "Activity", permissions = "Permissions"
+    case tasks = "Tasks", schedule = "Schedule", outputs = "Outputs", activity = "Activity", permissions = "Permissions"
     var id: String { rawValue }
 }
 
@@ -45,8 +45,12 @@ struct AgentView: View {
     let focus: ComposerFocus
     @State private var tab: AgentTab
     @State private var selection: UUID?
+    /// For layout snapshots, where Agent mode is not running.
+    private let previewScheduler: Scheduler?
 
-    init(controller: AgentController, engine: AgentEngine, focus: ComposerFocus, initialSelection: UUID? = nil, tab: AgentTab = .tasks) {
+    init(controller: AgentController, engine: AgentEngine, focus: ComposerFocus, initialSelection: UUID? = nil, tab: AgentTab = .tasks,
+         previewScheduler: Scheduler? = nil) {
+        self.previewScheduler = previewScheduler
         self.controller = controller
         self.engine = engine
         self.focus = focus
@@ -69,6 +73,10 @@ struct AgentView: View {
             Divider().padding(.top, 10)
             switch tab {
             case .tasks: TasksPane(controller: controller, engine: engine, focus: focus, selection: $selection)
+            case .schedule:
+                if let scheduler = controller.scheduler ?? previewScheduler {
+                    SchedulePane(scheduler: scheduler, settings: controller.settings) { selection = $0; tab = .tasks }
+                }
             case .outputs: OutputsPane(engine: engine, selection: $selection, tab: $tab)
             case .activity: ActivityPane(engine: engine)
             case .permissions: PermissionsPane(engine: engine)
@@ -91,9 +99,12 @@ struct AgentView: View {
             }
             Spacer()
             Picker("", selection: $tab) {
-                ForEach(AgentTab.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(AgentTab.allCases) { tab in
+                    let news = tab == .schedule ? controller.scheduler?.unreadCount ?? 0 : 0
+                    Text(news > 0 ? "\(tab.rawValue) (\(news))" : tab.rawValue).tag(tab)
+                }
             }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 380)
+            .pickerStyle(.segmented).labelsHidden().frame(width: 460)
             Spacer()
             Button(role: .destructive) { controller.stopAll() } label: {
                 Label("Stop All", systemImage: "stop.fill")
@@ -202,7 +213,7 @@ private struct TaskRow: View {
             StatusIcon(status: task.status)
             VStack(alignment: .leading, spacing: 2) {
                 Text(task.title).lineLimit(1)
-                Text(task.status.title + " · " + task.updatedAt.formatted(.relative(presentation: .named)))
+                Text((task.routineID == nil ? "" : "Scheduled · ") + task.status.title + " · " + task.updatedAt.formatted(.relative(presentation: .named)))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

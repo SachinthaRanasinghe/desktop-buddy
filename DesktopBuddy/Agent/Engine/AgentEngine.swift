@@ -77,13 +77,15 @@ final class AgentEngine {
 
     /// Adds a task to the queue and starts it when nothing else is running.
     @discardableResult
-    func submit(_ request: String, now: Date = .now) throws -> AgentTask {
+    func submit(_ request: String, routineID: UUID? = nil, scheduleNote: String? = nil, now: Date = .now) throws -> AgentTask {
         let trimmed = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw ToolError.invalidInput("The request is empty.") }
         let title = AgentTask.makeTitle(from: trimmed)
         let folder = try workspace.makeTaskFolder(title: title, date: now)
-        let task = AgentTask(request: trimmed, title: title, createdAt: now, updatedAt: now,
+        var task = AgentTask(request: trimmed, title: title, createdAt: now, updatedAt: now,
                              outputFolder: folder.path, budget: currentBudget())
+        task.routineID = routineID
+        task.scheduleNote = scheduleNote
         tasks.append(task)
         store.save(task)
         log.add(.task, "New task: \(title)", task: task.id)
@@ -197,7 +199,7 @@ final class AgentEngine {
         do {
             provider = try makeProvider()
         } catch {
-            update(id) { $0.status = .paused; $0.statusDetail = error.localizedDescription }
+            update(id) { $0.status = .paused; $0.statusDetail = error.localizedDescription; $0.couldNotStart = true }
             log.add(.error, "Could not start: \(error.localizedDescription)", task: id)
             if let t = self.task(id) { onEvent?(.stopped(t)) }
             return
@@ -205,7 +207,7 @@ final class AgentEngine {
         currentContextLimit = provider.contextLimit
         let resuming = !task.steps.isEmpty || task.status == .interrupted || !store.loadConversation(for: id).isEmpty
         let resumeReason = task.statusDetail ?? "it was paused"
-        update(id) { $0.status = .running; $0.statusDetail = nil; $0.providerName = provider.displayName }
+        update(id) { $0.status = .running; $0.statusDetail = nil; $0.couldNotStart = nil; $0.providerName = provider.displayName }
         task = self.task(id)!
         log.add(.task, resuming ? "Continuing with \(provider.displayName)" : "Started with \(provider.displayName)", task: id)
         onEvent?(.started(task))

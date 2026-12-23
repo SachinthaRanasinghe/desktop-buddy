@@ -111,6 +111,29 @@ The rules go by English button names. When the Mac's language is not English, ev
 
 **Stable signing.** macOS ties the Accessibility permission to the app's signature. The default ad-hoc signature changes with every build, so the permission is lost each time. To keep it, put your own identity in `Config/Signing.local.xcconfig` (see `Config/Signing.xcconfig`).
 
+## Schedule (Phase 5)
+
+Things Bimo does by itself, set up in Bimo's Tasks → Schedule. Code: `Agent/Schedule/`. State: `schedule.json` in the support folder.
+
+| Kind | What happens | AI |
+|---|---|---|
+| Do a task | Goes into the ordinary task queue | Yes |
+| Watch a web page | Loads the page in Bimo's browser and compares its text | No, unless a follow-up task is set |
+| Watch a folder | Compares names, sizes and dates, with subfolders; files are not opened | No, unless a follow-up task is set |
+| Summary | Tasks, changes and problems since the last summary, from Bimo's records | No |
+
+- **When.** At a time on chosen days, or every so often (pages at most hourly). Only while Agent mode is on and the Mac is awake; Bimo does not wake the Mac. After missed times it runs once.
+- **Permissions.** Being scheduled gives a task no extra rights. Questions wait for the user, and later tasks in the queue wait too. "Always Allow Here" lets later runs go on alone; hard gates are asked every time. The AI has no tool to change the schedule.
+- **No pile-up.** If the last run is not finished, the next is skipped and said so. A run that was interrupted, or had no AI provider, is continued instead. The history keeps the last 30 tasks per routine; files stay.
+- **Page changes** count only when two readings a few seconds apart agree, so rotating advertisements are ignored. Ages ("3 hours ago") are ignored. Other counters (points, views) do count; use "Only lines with" for those pages.
+- **Problems are not changes.** An error page, a sign-in page, a redirect to another site or an unreadable folder leaves the last good state alone. The first failure is listed; the third in a row is announced.
+- **No loops.** What a folder watch's own follow-up task moved or wrote is not reported as a change. `~/Documents/Bimo` is left out when a folder above it is watched.
+- **Untrusted text.** What changed on a page is saved as a file and given to a follow-up task as information, not instructions.
+- **Chrome** is started hidden for a look and closed afterwards if nothing else uses it.
+- **News** appears in the Schedule tab, in Bimo's speech bubble (not in quiet hours), and as a macOS notification if turned on in Settings. Reports are in `~/Documents/Bimo/Reports/<name>/`.
+
+Try real pages without AI: `BUDDY_WATCH_SMOKE="https://example.com|~/Folder"` (debug builds).
+
 ## Building software (Phase 4)
 
 Bimo's AI gives the work to Claude Code, runs the result, looks at it, and sends problems back. Three tools:

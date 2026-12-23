@@ -53,6 +53,8 @@ final class AgentSettings {
     var maxTokens: Int { didSet { defaults.set(maxTokens, forKey: "agent.maxTokens") } }
     /// Short progress lines in the speech bubble.
     var speakProgress: Bool { didSet { defaults.set(speakProgress, forKey: "agent.speakProgress") } }
+    /// macOS notifications for schedule news and questions from scheduled tasks.
+    var notifications: Bool { didSet { defaults.set(notifications, forKey: "agent.notifications") } }
     /// Lets Bimo use the web through its own Chrome profile.
     var webEnabled: Bool { didSet { defaults.set(webEnabled, forKey: "agent.webEnabled") } }
     /// Lets Bimo hand software work to the user's Claude Code.
@@ -73,6 +75,7 @@ final class AgentSettings {
         maxToolCalls = defaults.object(forKey: "agent.maxToolCalls") as? Int ?? 80
         maxTokens = defaults.object(forKey: "agent.maxTokens") as? Int ?? 1_500_000
         speakProgress = defaults.object(forKey: "agent.speakProgress") as? Bool ?? true
+        notifications = defaults.bool(forKey: "agent.notifications")
         webEnabled = defaults.object(forKey: "agent.webEnabled") as? Bool ?? true
         codingEnabled = defaults.object(forKey: "agent.codingEnabled") as? Bool ?? true
         appsEnabled = defaults.object(forKey: "agent.appsEnabled") as? Bool ?? true

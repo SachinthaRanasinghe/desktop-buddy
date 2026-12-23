@@ -160,6 +160,11 @@ struct AgentTask: Codable, Identifiable, Equatable, Sendable {
     var visitedSites: [String]?
     /// Apps operated (optional so tasks saved before Phase 3 still load).
     var usedApps: [String]?
+    /// The routine that started this task, and what the AI is told about it (Phase 5).
+    var routineID: UUID?
+    var scheduleNote: String?
+    /// Paused because no AI provider was ready, not by the user.
+    var couldNotStart: Bool?
 
     var lastSuccessfulStep: TaskStep? { steps.last { $0.state == .succeeded || $0.state == .alreadyDone } }
 

@@ -1,8 +1,22 @@
 # Development log
 
-## Latest change (2026-12-23): Agent mode, Phase 4 (building software)
+## Latest change (2026-12-23): Agent mode, Phase 5 (schedule, watching, summaries)
 
-Branch `feature/agent-mode-phase4`. Design and limits: [docs/AGENT.md](docs/AGENT.md#building-software-phase-4).
+Branch `feature/agent-mode-phase5`. Design and limits: [docs/AGENT.md](docs/AGENT.md#schedule-phase-5).
+
+Verified:
+- 188 tests (17 new). In the last full run 187 passed; `readsAndOperatesARealWindow` (Phase 3) failed, probably because the screen locked during the run. Repeat it with the screen unlocked. The new tests include a page watch in real headless Chrome with a line that differs on every load.
+- Real pages with the real scheduler, two looks 20 seconds apart: Hacker News and swift.org gave no false changes. weworkremotely.com answered the second look with HTTP 403; it was listed as a problem and the saved state was kept.
+- Layout of the Schedule tab and its forms, from rendered images.
+
+Not yet done:
+- A scheduled task with a real AI model (tests use a scripted one), and days of real use: sleep and wake, noise on real pages over hours.
+- Clicking through the Schedule tab by hand. macOS notifications have not been shown yet.
+- Setting up a schedule by telling Bimo in words.
+
+## Earlier (2026-12-23): Agent mode, Phase 4 (building software)
+
+On `main`. Design and limits: [docs/AGENT.md](docs/AGENT.md#building-software-phase-4).
 - `build_software`: the user's Claude Code writes or changes a project, in Bimo's Projects folder or in a clean Git project of the user's.
 - `run_project`: one approved command at a time, in macOS's sandbox. `preview_project`: opens the page in Bimo's browser and reports script errors.
 - Long steps show what they are doing. A failed last command or a page with errors keeps a task from counting as completed.

@@ -5,6 +5,7 @@ import Foundation
 ///     Bimo/
 ///       Tasks/2026-12-14 1030 Organize test folder/   ← one folder per task: outputs + report.md
 ///       Projects/                                     ← software projects (Phase 4)
+///       Reports/                                      ← what watches found, and summaries (Phase 5)
 ///
 /// Bimo may always read and write inside this folder; anything else needs the user's approval.
 struct AgentWorkspace: Sendable {
@@ -16,6 +17,8 @@ struct AgentWorkspace: Sendable {
 
     var tasksFolder: URL { root.appendingPathComponent("Tasks", isDirectory: true) }
     var projectsFolder: URL { root.appendingPathComponent("Projects", isDirectory: true) }
+
+    var reportsFolder: URL { root.appendingPathComponent("Reports", isDirectory: true) }
 
     /// Creates a new, uniquely named folder for a task's outputs.
     func makeTaskFolder(title: String, date: Date = .now) throws -> URL {

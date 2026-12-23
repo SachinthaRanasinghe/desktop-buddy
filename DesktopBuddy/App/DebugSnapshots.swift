@@ -69,6 +69,17 @@ enum DebugSnapshots {
         write(view, size: CGSize(width: 1000, height: 760), to: url.appendingPathComponent("agent-tasks.png"))
         let report = AgentView(controller: agent, engine: engine, focus: ComposerFocus(), initialSelection: done.id).background(Color(nsColor: .windowBackgroundColor))
         write(report, size: CGSize(width: 1000, height: 1100), to: url.appendingPathComponent("agent-report.png"))
+        let scheduler = Scheduler(engine: engine, fileURL: nil)
+        try? scheduler.save(Routine(name: "Swift jobs in Dubai", kind: .task, request: "Find new Swift jobs in Dubai."))
+        try? scheduler.save(Routine(name: "Careers page", kind: .page, target: "https://example.com/careers", unread: true, events: [
+            RoutineEvent(date: .now, kind: .changed, text: "2 new, 1 gone: Senior Swift Engineer (Dubai)")]))
+        try? scheduler.save(Routine(name: "Morning summary", kind: .summary))
+        let schedule = AgentView(controller: agent, engine: engine, focus: ComposerFocus(), tab: .schedule, previewScheduler: scheduler).background(Color(nsColor: .windowBackgroundColor))
+        write(schedule, size: CGSize(width: 1000, height: 600), to: url.appendingPathComponent("agent-Schedule.png"))
+        for kind in Routine.Kind.allCases {
+            let editor = RoutineEditor(draft: Routine(kind: kind), scheduler: scheduler, settings: agent.settings).background(Color(nsColor: .windowBackgroundColor))
+            write(editor, size: CGSize(width: 520, height: 560), to: url.appendingPathComponent("schedule-edit-\(kind.rawValue).png"))
+        }
         for tab in [AgentTab.outputs, .activity, .permissions] {
             let other = AgentView(controller: agent, engine: engine, focus: ComposerFocus(), tab: tab).background(Color(nsColor: .windowBackgroundColor))
             write(other, size: CGSize(width: 1000, height: 600), to: url.appendingPathComponent("agent-\(tab.rawValue).png"))

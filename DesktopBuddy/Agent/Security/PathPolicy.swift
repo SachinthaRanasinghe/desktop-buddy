@@ -2,7 +2,7 @@ import Foundation
 
 /// Decides which paths the agent may touch at all, before any permission question is asked.
 /// Phase 1 keeps the agent inside the user's home folder and away from credentials and app data.
-struct PathPolicy: Sendable {
+nonisolated struct PathPolicy: Sendable {
     let home: URL
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {

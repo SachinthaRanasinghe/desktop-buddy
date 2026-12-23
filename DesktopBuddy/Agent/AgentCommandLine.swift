@@ -32,6 +32,10 @@ enum AgentCommandLine {
             Task { @MainActor in exit(await appSmoke(smoke, allowAll: env["BUDDY_AGENT_ALLOW_SUBMIT"] == "1")) }
             return true
         }
+        if let addresses = env["BUDDY_WATCH_SMOKE"] {
+            Task { @MainActor in exit(await watchSmoke(addresses, env)) }
+            return true
+        }
         guard env["BUDDY_AGENT_RUN"] != nil || env["BUDDY_AGENT_RESUME"] != nil else { return false }
         Task { @MainActor in
             let code = await run(env)
@@ -97,6 +101,33 @@ enum AgentCommandLine {
         await browser.quitBrowser()
         say("\nSMOKE DONE: \(failures) failing step(s)")
         return failures == 0 ? 0 : 1
+    }
+
+    /// Watches real pages and folders with the real scheduler, looking twice at each, to see what counts as a change:
+    ///     BUDDY_WATCH_SMOKE="https://example.com|~/BimoTest"   BUDDY_AGENT_STATE=/path   BUDDY_WATCH_WAIT=seconds between looks
+    private static func watchSmoke(_ targets: String, _ env: [String: String]) async -> Int32 {
+        let base = URL(fileURLWithPath: env["BUDDY_AGENT_STATE"] ?? NSTemporaryDirectory() + "bimo-watch-\(UUID().uuidString)")
+        let browser = BrowserService(launcher: ChromeLauncher(profileFolder: base.appendingPathComponent("Browser Profile"), mode: .hidden))
+        let engine = AgentEngine(store: TaskStore(root: nil), gate: PermissionGate(grants: PermissionGrantStore(fileURL: nil, builtIn: [])),
+                                 log: ActivityLog(fileURL: nil), memory: AgentMemory(fileURL: nil), workspace: AgentWorkspace(root: base.appendingPathComponent("Workspace")),
+                                 browser: browser, makeProvider: { throw AIError.notConfigured("no AI in this mode") },
+                                 currentBudget: { TaskBudget(maxToolCalls: 1, maxTokens: 1) })
+        let scheduler = Scheduler(engine: engine, fileURL: base.appendingPathComponent("schedule.json"))
+        for target in targets.split(separator: "|").map(String.init) {
+            do { try scheduler.save(Routine(kind: target.contains("://") ? .page : .folder, target: target)) } catch { say("\(target): \(error.localizedDescription)"); return 1 }
+        }
+        for look in 1...2 {
+            for routine in scheduler.routines {
+                let started = Date()
+                scheduler.run(routine.id)
+                await scheduler.waitUntilIdle()
+                let now = scheduler.routine(routine.id)!
+                say("look \(look) \(now.name): \(String(format: "%.1f", Date().timeIntervalSince(started)))s, \(now.baseline.map { "\($0.lines.count) lines, \($0.files.count) files" } ?? "nothing read"), Chrome \(await browser.launcher.runningEndpoint() == nil ? "closed" : "open")")
+            }
+            if look == 1 { try? await Task.sleep(for: .seconds(Double(env["BUDDY_WATCH_WAIT"] ?? "") ?? 5)) }
+        }
+        for routine in scheduler.routines { for event in routine.events { say("\(routine.name): [\(event.kind.rawValue)] \(event.text) \(event.reportPath ?? "")") } }
+        return 0
     }
 
     /// Drives the real app tools without an AI model:

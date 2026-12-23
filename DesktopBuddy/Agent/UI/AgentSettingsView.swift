@@ -14,6 +14,7 @@ struct AgentSettingsView: View {
     @State private var localModels: [String]?
     @State private var pullProgress: Double?
     @State private var pullStatus = ""
+    @State private var notificationsRefused = false
 
     init(controller: AgentController) {
         self.controller = controller
@@ -143,6 +144,25 @@ struct AgentSettingsView: View {
                 instructions and project files are sent to Anthropic. It works in ~/Documents/Bimo/Projects, or in a Git project of \
                 yours that you name, after you approve each one. Bimo asks before every command it runs to test the result, and walls \
                 commands off from the rest of your Mac.
+                """)
+            }
+
+            Section {
+                Toggle("Also show macOS notifications", isOn: Binding(get: { settings.notifications }, set: { on in
+                    settings.notifications = on
+                    guard on else { return }
+                    Task {
+                        notificationsRefused = await !Notifier.shared.allow()
+                        if notificationsRefused { settings.notifications = false }
+                    }
+                }))
+                if notificationsRefused {
+                    Text("macOS does not allow notifications from Desktop Buddy. Turn them on in System Settings, Notifications.").font(.caption).foregroundStyle(.orange)
+                }
+            } header: { Text("Schedule") } footer: {
+                Text("""
+                Scheduled tasks, watched pages and folders, and summaries are set up in Bimo's Tasks, Schedule tab. News from them is \
+                always listed there; Bimo also says it, except in quiet hours.
                 """)
             }
 
