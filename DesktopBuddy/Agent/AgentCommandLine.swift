@@ -18,6 +18,7 @@ import AppKit
 ///     BUDDY_AGENT_ALLOW_SUBMIT=1                        also approve send/submit/buy prompts (default: denied)
 ///     BUDDY_AGENT_BROWSER_PROFILE=/path                 Chrome profile to use (default: a profile inside BUDDY_AGENT_STATE)
 ///     BUDDY_AGENT_BROWSER=window|hidden|headless        how Chrome runs (default hidden)
+///     BUDDY_AGENT_CODE=1                                approve Claude Code in the workspace's Projects folder
 ///     BUDDY_AGENT_APPS=TextEdit:Notes                   apps approved for looking and operating; others are denied.
 ///                                                       Send/delete/save in apps stays denied unless BUDDY_AGENT_ALLOW_SUBMIT=1
 enum AgentCommandLine {
@@ -182,6 +183,9 @@ enum AgentCommandLine {
         let allowWeb = env["BUDDY_AGENT_WEB"] == "1"
         let allowSubmit = env["BUDDY_AGENT_ALLOW_SUBMIT"] == "1"
         let apps = AppControlService(driver: MacAppDriver())
+        let coder = ClaudeCode()
+        coder.allowed = env["BUDDY_AGENT_CODE"] == "1"
+        if let model = env["BUDDY_AGENT_CODE_MODEL"] { coder.model = model }
         let allowedApps = (env["BUDDY_AGENT_APPS"] ?? "").split(separator: ":").compactMap { try? apps.find(String($0)) }
             .map { AppScope.app($0.bundleID) }
         apps.allowed = !allowedApps.isEmpty
@@ -197,6 +201,7 @@ enum AgentCommandLine {
                 case .fileDelete: return inside && allowTrash
                 case .browser, .browserAction: return allowWeb
                 case .appRead, .appControl: return allowedApps.contains(request.scope) || (request.scope == AppScope.runningList && !allowedApps.isEmpty)
+                case .codingAgent: return coder.allowed
                 case .externalCommunication, .sensitiveAppAction:
                     return allowSubmit && (!AppScope.isApp(request.scope) || allowedApps.contains(request.scope))
                 default: return false
@@ -212,7 +217,7 @@ enum AgentCommandLine {
         let log = ActivityLog(fileURL: state.appendingPathComponent("activity.jsonl"))
         let engine = AgentEngine(store: TaskStore(root: state.appendingPathComponent("tasks")), gate: gate, log: log,
                                  memory: AgentMemory(fileURL: state.appendingPathComponent("memory.json")),
-                                 workspace: workspace, paths: paths, browser: browser, apps: apps, makeProvider: { provider },
+                                 workspace: workspace, paths: paths, browser: browser, apps: apps, coder: coder, makeProvider: { provider },
                                  currentBudget: { TaskBudget(maxToolCalls: Int(env["BUDDY_AGENT_MAX_CALLS"] ?? "") ?? 80, maxTokens: 2_000_000) })
         engine.onEvent = { event in
             switch event {

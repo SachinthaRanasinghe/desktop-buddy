@@ -24,6 +24,12 @@ final class MacAppDriver: AppDriver {
 
     var isTrusted: Bool { AXIsProcessTrusted() }
 
+    var isScreenLocked: Bool { Self.screenIsLocked() }
+
+    nonisolated static func screenIsLocked() -> Bool {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
     func requestTrust() {
         // The constant kAXTrustedCheckOptionPrompt is a global variable Swift 6 will not let us read; this is its value.
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
@@ -108,7 +114,7 @@ final class MacAppDriver: AppDriver {
             var walk = AXWalk(everything: everything)
             try walk.visitChildren(of: window, depth: 0)
             var snapshot = AppSnapshot(window: window.text("AXTitle"), items: walk.items, hiddenRows: walk.hiddenRows, truncated: walk.truncated)
-            snapshot.otherWindows = root.nodes("AXWindows").filter { $0 != window }.map { $0.text("AXTitle") }.filter { !$0.isEmpty }
+            snapshot.otherWindows = root.windows.filter { $0 != window }.map { $0.text("AXTitle") }.filter { !$0.isEmpty }
             return (snapshot, walk.refs)
         }
         if renumber { refs[pid] = nodes }
@@ -406,7 +412,14 @@ nonisolated struct AXNode: @unchecked Sendable, Equatable {
         return out
     }
 
-    func frontWindow() -> AXNode? { node("AXFocusedWindow") ?? node("AXMainWindow") ?? nodes("AXWindows").first }
+    /// macOS sometimes answers with the app itself instead of a window (always while the screen is locked).
+    private var isWindow: Bool { ["AXWindow", "AXSheet", "AXDrawer"].contains(text("AXRole")) }
+    var windows: [AXNode] { nodes("AXWindows").filter(\.isWindow) }
+
+    func frontWindow() -> AXNode? {
+        for name in ["AXFocusedWindow", "AXMainWindow"] { if let window = node(name), window.isWindow { return window } }
+        return windows.first
+    }
 
     // MARK: Describing
 

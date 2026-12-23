@@ -78,6 +78,7 @@ struct ToolContext {
     let memory: AgentMemory
     var browser: BrowserService? = nil
     var apps: AppControlService? = nil
+    var coder: ClaudeCode? = nil
     /// Smaller page reads for models with small context windows (local models).
     var compactPages = false
     /// Web addresses this task has opened so far (for checking that cited sources were really read).
@@ -168,6 +169,15 @@ enum ToolRegistry {
     /// Tools to leave out for a model with a small memory, where every tool description costs room for the task itself:
     /// the app tools unless the request is about an app, and then the browser unless it also mentions the web.
     static func leftOutForSmallModel(request: String, mentionsApp: Bool) -> Set<String> {
+        let code = #"\b(code|coding|program|software|script|website|web ?app|web ?page|game|project|claude code|build|develop|bug|html|css|javascript|typescript|python|swift|react)\b"#
+        let noCode: Set<String> = request.range(of: code, options: [.regularExpression, .caseInsensitive]) == nil ? [codingToolName] : []
+        return noCode.union(leftOutAppsOrBrowser(request: request, mentionsApp: mentionsApp))
+    }
+
+    /// Phase 4: building software.
+    static let codingToolName = "build_software"
+
+    private static func leftOutAppsOrBrowser(request: String, mentionsApp: Bool) -> Set<String> {
         guard mentionsApp else { return appToolNames }
         let web = #"\b(web|websites?|sites?|online|internet|search|research|look up|browse|browser|download|https?|links?|news|jobs?|compan(y|ies))\b|\.(com|org|net|io)\b"#
         return request.range(of: web, options: [.regularExpression, .caseInsensitive]) == nil ? browserToolNames : []

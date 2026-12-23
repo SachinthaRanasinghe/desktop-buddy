@@ -125,6 +125,7 @@ private let mail = AppTarget(name: "Mail", bundleID: "com.apple.mail", path: "/S
 /// An app that exists only in memory.
 final class FakeAppDriver: AppDriver {
     var isTrusted = true
+    var isScreenLocked = false
     var installed = [notes, mail, AppTarget(name: "Safari", bundleID: "com.apple.Safari", path: "/Applications/Safari.app", pid: nil)]
     var items: [AppItem] = []
     var menu: [String: Bool] = ["New Note": true, "Delete Note": true, "Export": false]
@@ -290,6 +291,15 @@ private func lastResult(_ request: AIRequest) -> String { request.messages.last?
         #expect(box.prompts.isEmpty && driver.actions.isEmpty)
     }
 
+    @Test func lockedScreenIsExplainedWithoutAsking() async throws {
+        let driver = FakeAppDriver()
+        driver.isScreenLocked = true
+        let box = try box(driver, [ScriptedProvider.call("open_app", ["app": "Notes"]),
+                                   { r in #expect(lastResult(r).contains("locked")); return try finish(r) }])
+        _ = try await box.run("Open Notes")
+        #expect(box.prompts.isEmpty && driver.actions.isEmpty)
+    }
+
     @Test func toolsAreOfferedOnlyWhenUseful() async throws {
         let driver = FakeAppDriver()
         let service = AppControlService(driver: driver)
@@ -297,9 +307,10 @@ private func lastResult(_ request: AIRequest) -> String { request.messages.last?
         #expect(service.isMentioned(in: "open the Mail app"))
         #expect(!service.isMentioned(in: "Turn my meeting notes into a PDF"))
         #expect(!service.isMentioned(in: "Sort ~/Downloads into folders"))
-        #expect(ToolRegistry.leftOutForSmallModel(request: "Sort files", mentionsApp: false) == ToolRegistry.appToolNames)
-        #expect(ToolRegistry.leftOutForSmallModel(request: "Add milk in Notes", mentionsApp: true) == ToolRegistry.browserToolNames)
-        #expect(ToolRegistry.leftOutForSmallModel(request: "Research 5 companies and list them in Notes", mentionsApp: true).isEmpty)
+        #expect(ToolRegistry.leftOutForSmallModel(request: "Sort files", mentionsApp: false) == ToolRegistry.appToolNames.union(["build_software"]))
+        #expect(ToolRegistry.leftOutForSmallModel(request: "Add milk in Notes", mentionsApp: true) == ToolRegistry.browserToolNames.union(["build_software"]))
+        #expect(ToolRegistry.leftOutForSmallModel(request: "Research 5 companies and list them in Notes", mentionsApp: true) == ["build_software"])
+        #expect(!ToolRegistry.leftOutForSmallModel(request: "Build a tip calculator website", mentionsApp: false).contains("build_software"))
 
         // An 8 GB Mac has room for about 8K tokens per prompt; the fixed part must leave space for app windows.
         let fixed = { (specs: [AIToolSpec]) in
@@ -343,7 +354,7 @@ private func lastResult(_ request: AIRequest) -> String { request.messages.last?
         #expect(throws: ToolError.self) { try service.find("No Such App 42") }
     }
 
-    @Test func readsAndOperatesARealWindow() async throws {
+    @Test(.disabled(if: MacAppDriver.screenIsLocked(), "macOS hides all windows while the screen is locked")) func readsAndOperatesARealWindow() async throws {
         let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.title = "Driver Test"
@@ -356,12 +367,19 @@ private func lastResult(_ request: AIRequest) -> String { request.messages.last?
             view.frame = NSRect(x: 20, y: 20 + i * 50, width: 300, height: 30)
             window.contentView?.addSubview(view)
         }
-        window.orderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
 
         let driver = MacAppDriver(ownProcess: true)
         let me = AppTarget(name: "Test", bundleID: Bundle.main.bundleIdentifier ?? "", path: Bundle.main.bundlePath, pid: getpid())
-        let snapshot = try await driver.read(me, everything: false, renumber: true)
+        // The test host is the whole app: wait until macOS reports this window, not one of Bimo's own panels, as the front one.
+        var snapshot = try await driver.read(me, everything: false, renumber: true)
+        for _ in 0..<30 where snapshot.window != "Driver Test" {
+            window.makeKeyAndOrderFront(nil)
+            try await Task.sleep(for: .milliseconds(100))
+            snapshot = try await driver.read(me, everything: false, renumber: true)
+        }
+        try #require(snapshot.window == "Driver Test")
         func ref(_ name: String) throws -> Int { try #require(snapshot.items.first { $0.element.label == name }?.ref) }
         try await driver.press(try ref("Count Up"), in: me)
         #expect(target.count == 1)

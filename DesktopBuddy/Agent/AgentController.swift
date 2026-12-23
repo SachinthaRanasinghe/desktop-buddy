@@ -12,6 +12,7 @@ final class AgentController {
     private(set) var browser: BrowserService?
     /// Operates other apps, once macOS allows it.
     private(set) var apps: AppControlService?
+    private(set) var coder: ClaudeCode?
     /// Last provider problem, shown in the task window.
     private(set) var setupProblem: String?
 
@@ -61,11 +62,14 @@ final class AgentController {
             let apps = AppControlService(driver: MacAppDriver())
             apps.allowed = settings.appsEnabled
             self.apps = apps
+            let coder = ClaudeCode()
+            coder.allowed = settings.codingEnabled
+            self.coder = coder
             let engine = AgentEngine(store: TaskStore(root: support.appendingPathComponent("tasks", isDirectory: true)),
                                      gate: PermissionGate(grants: grants),
                                      log: ActivityLog(fileURL: support.appendingPathComponent("activity.jsonl")),
                                      memory: AgentMemory(fileURL: support.appendingPathComponent("memory.json")),
-                                     workspace: workspace, paths: paths, browser: browser, apps: apps,
+                                     workspace: workspace, paths: paths, browser: browser, apps: apps, coder: coder,
                                      makeProvider: { [weak self] in
                                          guard let self else { throw AIError.notConfigured("Agent mode is off") }
                                          return try self.makeProvider()
@@ -111,6 +115,8 @@ final class AgentController {
         browser?.allowed = settings.webEnabled
         browser?.launcher.mode = settings.browserShowsWindow ? .window : .hidden
     }
+
+    func codingSettingsChanged() { coder?.allowed = settings.codingEnabled }
 
     func appSettingsChanged() { apps?.allowed = settings.appsEnabled }
 

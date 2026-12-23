@@ -3,7 +3,7 @@ import Observation
 
 /// Kinds of access the agent can ask for.
 enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
-    case fileRead, fileWrite, fileDelete, appRead, appControl, sensitiveAppAction, browser, browserAction, terminal, systemSettings, externalCommunication
+    case fileRead, fileWrite, fileDelete, appRead, appControl, sensitiveAppAction, browser, browserAction, codingAgent, terminal, systemSettings, externalCommunication
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .sensitiveAppAction: "Delete, replace, save or confirm in an app"
         case .browser: "Visit websites"
         case .browserAction: "Click and type on a website"
+        case .codingAgent: "Build software with Claude Code"
         case .terminal: "Run commands"
         case .systemSettings: "Change system settings"
         case .externalCommunication: "Send, submit, publish or buy"
@@ -33,6 +34,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .sensitiveAppAction: "exclamationmark.triangle"
         case .browser: "globe"
         case .browserAction: "cursorarrow.click"
+        case .codingAgent: "hammer"
         case .terminal: "terminal"
         case .systemSettings: "gearshape"
         case .externalCommunication: "paperplane"
@@ -50,6 +52,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .sensitiveAppAction: "This may delete, replace or save something in the app, and might not be undoable."
         case .browser: "Bimo reads web pages in its own Chrome profile (not yours). Nothing is clicked, typed or sent."
         case .browserAction: "Bimo needs to click links and buttons or fill in fields on this site. Anything that sends, submits or buys is asked separately."
+        case .codingAgent: "Claude Code reads and edits files in this project folder only. The instructions and project files are sent to Anthropic, and it uses your Claude plan. It cannot run commands."
         case .terminal: "Bimo needs to run a command on your Mac."
         case .systemSettings: "This changes how your Mac is set up."
         case .externalCommunication: "This reaches other people or services and cannot be taken back."

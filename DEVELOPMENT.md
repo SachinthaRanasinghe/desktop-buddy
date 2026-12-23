@@ -1,6 +1,20 @@
 # Development log
 
-## Latest change (2026-12-23): Agent mode, Phase 3 (operating other apps)
+## Latest change (2026-12-23): Agent mode, Phase 4 (building software), first part
+
+Branch `feature/agent-mode-phase4`. Design: [docs/AGENT.md](docs/AGENT.md#building-software-phase-4-first-part).
+- `build_software` hands a project in `~/Documents/Bimo/Projects` to the user's Claude Code, which can only read and edit files there. Asked per project; on/off in Settings.
+- Phase 3 fix: with the screen locked, macOS answers with the app instead of its windows, and Bimo reported an open window. Now the tools say the Mac is locked.
+
+Verified:
+- 159 tests: 157 run normally. The live Claude Code test runs on request; the real-window test is skipped while the screen is locked (it was locked for the last full run).
+- Real Claude Code through Bimo's engine (scripted AI): created a page, then changed it in a continued conversation; both confirmed on disk. With the same options from a shell: no command tool, reading a file outside the folder refused, no API key used.
+
+Not yet done:
+- Running, testing or previewing what was built; working on existing projects outside Bimo's folder; showing progress during a long run.
+- A build started by Bimo's own AI model. Settings switch not clicked by hand.
+
+## Earlier (2026-12-23): Agent mode, Phase 3 (operating other apps)
 
 Built, on the same branch. Design: [docs/AGENT.md](docs/AGENT.md#other-apps-phase-3).
 - `MacAppDriver` on the Accessibility API, 7 app tools, `AppPolicy`, per-app permissions ("look" and "operate" are separate) and a new always-ask category for delete, replace, save and confirm.
@@ -202,7 +216,7 @@ Agent mode Phase 1 (foundation) is done and committed. Phase 2 (browser) is buil
 ## Build status
 
 - Debug and Release builds: passing, 0 compiler warnings (Xcode 27.2, Swift 6 language mode)
-- Unit tests: 151 passing in 31 suites (Swift Testing), 6 of them drive real headless Chrome
+- Unit tests: 157 passing in 32 suites, 2 conditional (Swift Testing), 6 of them drive real headless Chrome
 - Tested on: Apple Silicon, macOS 27
 - Measured: about 5% CPU and about 73 MB memory when idle; about 3% while napping
 

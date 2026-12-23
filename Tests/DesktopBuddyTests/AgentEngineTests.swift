@@ -41,7 +41,7 @@ final class AgentSandbox {
     var decide: ((PermissionPrompt) -> PermissionDecision)?
 
     init(script: [ScriptedProvider.Step], budget: TaskBudget = TaskBudget(maxToolCalls: 50, maxTokens: 1_000_000),
-         autoAnswer: Bool = true, browser: BrowserService? = nil, apps: AppControlService? = nil) throws {
+         autoAnswer: Bool = true, browser: BrowserService? = nil, apps: AppControlService? = nil, coder: ClaudeCode? = nil) throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("bimo-tests-\(UUID().uuidString)")
         home = base.appendingPathComponent("home")
         support = base.appendingPathComponent("support")
@@ -58,7 +58,7 @@ final class AgentSandbox {
         engine = AgentEngine(store: TaskStore(root: support.appendingPathComponent("tasks")), gate: gate,
                              log: ActivityLog(fileURL: support.appendingPathComponent("activity.jsonl")),
                              memory: AgentMemory(fileURL: support.appendingPathComponent("memory.json")),
-                             workspace: workspace, paths: paths, browser: browser, apps: apps,
+                             workspace: workspace, paths: paths, browser: browser, apps: apps, coder: coder,
                              makeProvider: { provider }, currentBudget: { budget })
         engine.retryDelays = [0, 0, 0]
         if autoAnswer {

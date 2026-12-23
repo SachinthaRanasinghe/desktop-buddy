@@ -28,6 +28,8 @@ final class AgentEngine {
     @ObservationIgnored let browser: BrowserService?
     /// Operates other apps (nil when not available, e.g. in some tests).
     @ObservationIgnored let apps: AppControlService?
+    /// Builds software (nil when not available, e.g. in some tests).
+    @ObservationIgnored let coder: ClaudeCode?
     @ObservationIgnored let store: TaskStore
     @ObservationIgnored private let tools: [String: AgentTool]
     @ObservationIgnored private let toolSpecs: [AIToolSpec]
@@ -45,7 +47,7 @@ final class AgentEngine {
 
     init(store: TaskStore, gate: PermissionGate, log: ActivityLog, memory: AgentMemory, workspace: AgentWorkspace,
          paths: PathPolicy = PathPolicy(), tools: [AgentTool]? = nil, browser: BrowserService? = nil,
-         apps: AppControlService? = nil, makeProvider: @escaping () throws -> AIProvider, currentBudget: @escaping () -> TaskBudget) {
+         apps: AppControlService? = nil, coder: ClaudeCode? = nil, makeProvider: @escaping () throws -> AIProvider, currentBudget: @escaping () -> TaskBudget) {
         self.store = store
         self.gate = gate
         self.log = log
@@ -54,8 +56,9 @@ final class AgentEngine {
         self.paths = paths
         self.browser = browser
         self.apps = apps
+        self.coder = coder
         let tools = tools ?? (ToolRegistry.phase1() + (browser == nil ? [] : ToolRegistry.browser())
-                              + (apps == nil ? [] : ToolRegistry.apps()))
+                              + (apps == nil ? [] : ToolRegistry.apps()) + (coder == nil ? [] : [BuildSoftwareTool()]))
         self.tools = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
         self.toolSpecs = tools.map(\.spec)
         self.makeProvider = makeProvider
@@ -329,9 +332,10 @@ final class AgentEngine {
     /// The tools described to the AI for this task.
     private func offeredTools(for request: String, small: Bool) -> [AIToolSpec] {
         var leftOut: Set<String> = apps?.allowed == true ? [] : ToolRegistry.appToolNames
-        if small, let apps, apps.allowed {
-            leftOut = ToolRegistry.leftOutForSmallModel(request: request, mentionsApp: apps.isMentioned(in: request))
+        if small {
+            leftOut.formUnion(ToolRegistry.leftOutForSmallModel(request: request, mentionsApp: apps?.allowed == true && apps!.isMentioned(in: request)))
         }
+        if coder?.allowed != true { leftOut.insert(ToolRegistry.codingToolName) }
         let specs = toolSpecs.filter { !leftOut.contains($0.name) }
         return small ? specs.map(\.compact) : specs
     }
@@ -377,7 +381,7 @@ final class AgentEngine {
         guard let task = task(taskID) else { throw CancellationError() }
         let input = ToolInput(raw: call.input.coerced(to: tool.schema))
         let context = ToolContext(taskID: taskID, outputFolder: URL(fileURLWithPath: task.outputFolder), paths: paths,
-                                  workspace: workspace, memory: memory, browser: browser, apps: apps,
+                                  workspace: workspace, memory: memory, browser: browser, apps: apps, coder: coder,
                                   compactPages: (currentContextLimit ?? .max) <= 32_768,
                                   visitedPages: task.visitedSites ?? [])
         let summary = Redactor.redact(tool.summary(input, context))
@@ -538,7 +542,7 @@ final class AgentEngine {
         case .started:
             // The app stopped in the middle of this step. Look at the disk instead of guessing.
             let context = ToolContext(taskID: taskID, outputFolder: URL(fileURLWithPath: task.outputFolder), paths: paths,
-                                      workspace: workspace, memory: memory, browser: browser, apps: apps,
+                                      workspace: workspace, memory: memory, browser: browser, apps: apps, coder: coder,
                                   compactPages: (currentContextLimit ?? .max) <= 32_768,
                                   visitedPages: task.visitedSites ?? [])
             let done = tools[call.name].flatMap { $0.alreadyDone(ToolInput(raw: call.input.coerced(to: $0.schema)), context) }

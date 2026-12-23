@@ -20,6 +20,7 @@ AI provider → Agent engine → Permission gate → Tools → Verification → 
 | `Agent/Tools/` | Tool protocol and the tools (files, documents, memory, browser); DOCX/XLSX/PDF/CSV/Markdown/HTML writers, readers and checks; ZIP |
 | `Agent/Browser/` | Chrome DevTools Protocol client (`CDPConnection`), `ChromeLauncher` (Bimo's own profile), `BrowserService` (one tab per task, downloads), in-page scripts, `WebPolicy` |
 | `Agent/Apps/` | Operating other apps: `AppPolicy` (rules), `AppControlService` (one app per task), `AppDriver` protocol and `MacAppDriver` (macOS Accessibility API) |
+| `Agent/Coding/` | `ClaudeCode`: runs the user's Claude Code for software projects |
 | `Agent/Memory/` | `AgentMemory`: long-term memory, kept apart from AI conversations |
 | `Agent/Workspace/` | `~/Documents/Bimo` layout, one folder per task |
 | `Agent/UI/` | Task window (tasks, outputs, activity, permissions) and the Settings tab |
@@ -90,6 +91,7 @@ Bimo operates apps through the macOS Accessibility API, the same names and contr
 - **What the AI sees.** The front window as text and numbered controls, fenced between `<<<APP` and `APP>>>` and labelled as untrusted. Password fields are listed without their contents. Long lists show only visible rows; `find` searches all of them.
 - **Tools.** `list_apps`, `open_app`, `read_app`, `click_in_app`, `type_in_app`, `press_app_keys`, `choose_menu`.
 - **Checks.** A control is read again right before it is used; if it changed since the user was asked, nothing is pressed. The same holds for menu commands and for what a key would do. Typed text is read back. After an action the window is compared with how it was just before, and "nothing visibly changed" is reported as such.
+- **Locked screen.** macOS hides all windows while the screen is locked, so the tools stop and say so.
 - **Focus.** Clicks and typing normally work in the background. Opening an app, menus and key presses bring it to the front.
 - **Off the main thread.** All calls to other apps have a 2-second limit and never block the animation.
 - **Small models.** App tools are offered only when the request mentions an app, and then the browser tools are left out unless it also mentions the web, to save memory.
@@ -108,6 +110,17 @@ Bimo operates apps through the macOS Accessibility API, the same names and contr
 The rules go by English button names. When the Mac's language is not English, every button and menu command is asked about.
 
 **Stable signing.** macOS ties the Accessibility permission to the app's signature. The default ad-hoc signature changes with every build, so the permission is lost each time. To keep it, put your own identity in `Config/Signing.local.xcconfig` (see `Config/Signing.xcconfig`).
+
+## Building software (Phase 4, first part)
+
+`build_software` hands a project to the Claude Code installed on the Mac.
+
+- **Where.** Only in `~/Documents/Bimo/Projects/<name>`. Links that lead elsewhere are refused.
+- **Limits.** Claude Code runs with `--restricted`, only the Read, Edit, Write, Glob and Grep tools, no MCP servers and no personal settings. It cannot run commands or open web pages, and anything it would ask about is refused.
+- **Account.** It uses the user's own Claude sign-in and plan. API keys in Bimo's environment are not passed on.
+- **Permission.** "Build software with Claude Code", per project. The question says that instructions and project files go to Anthropic.
+- **Checks.** Bimo compares the project's files before and after. New, changed and removed files come from the disk; Claude Code's own summary is labelled as unchecked. Nothing is run or tested yet, and reports say so.
+- **Stopping.** Stop, pause or 30 minutes end the program. Files already changed are kept.
 
 ## Safety
 
@@ -142,5 +155,6 @@ Other variables:
 - **Browser without AI.** `BUDDY_BROWSER_SMOKE="search:<query>|open:<url>|find:<word>|type:<field label>=<text>|click:<label>|download:<url>|shot:<name>"` runs the real browser tools step by step and prints what the AI would see.
 - **Apps without AI.** Start the app with `open -n -W --env … --stdout <file>`, because from a terminal macOS checks the terminal's permission instead. `BUDDY_APP_SMOKE="allow:60|open:TextEdit|menu:File>New|type:text area=Hello|find:Hello"` runs the real app tools (needs Accessibility). `BUDDY_AGENT_APPS=TextEdit:Notes` approves apps in an AI run.
 - **App tests.** `AppControlTests` cover the rules, the engine with a pretend app, and the real driver reading, clicking and typing in a window of the test process (which needs no permission).
+- **Coding tests.** `ClaudeCodeTests` use a small script in place of Claude Code. `TEST_RUNNER_BUDDY_LIVE_CLAUDE=1 xcodebuild … test` also runs the real one, which uses a little of your plan. In an AI run, `BUDDY_AGENT_CODE=1` approves it.
 - **Browser tests.** `BrowserIntegrationTests` drive real headless Chrome against `Tests/Fixtures/TestSite`, served by Python's built-in web server. They cover a multi-step search → result → job page → application form flow; a submit click the user denies, confirmed from the server log that nothing was posted; a password field that is never typed into; an injected page; 404, refused-connection and PDF-download handling; new-window links; and cancelling a page load.
 - **Screenshots.** `BUDDY_SNAPSHOT_UI=<dir>` also renders the task window and the Agent settings.

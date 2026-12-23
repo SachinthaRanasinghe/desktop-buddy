@@ -4,6 +4,8 @@ import Foundation
 protocol AppDriver: AnyObject {
     /// Whether macOS lets Bimo use Accessibility (System Settings → Privacy & Security → Accessibility).
     var isTrusted: Bool { get }
+    /// While the screen is locked, macOS hides every window from Accessibility.
+    var isScreenLocked: Bool { get }
     /// Shows the macOS prompt that leads to that setting.
     func requestTrust()
     func runningApps() -> [AppTarget]
@@ -55,6 +57,9 @@ final class AppControlService {
     func checkReady() throws {
         guard allowed else { throw ToolError.notAllowed("Using other apps is turned off in Bimo's settings.") }
         guard driver.isTrusted else { throw ToolError.failed(Self.notTrusted) }
+        guard !driver.isScreenLocked else {
+            throw ToolError.failed("The Mac's screen is locked, so apps cannot be seen or used. Do the parts that need no app, and say in next_steps that this part needs the Mac unlocked.")
+        }
     }
 
     /// Finds an app by name: running apps first, then installed ones. Blocked apps are refused here.

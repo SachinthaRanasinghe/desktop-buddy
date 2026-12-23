@@ -127,6 +127,24 @@ struct AgentSettingsView: View {
                 }
             }
 
+            Section {
+                Toggle("Let Bimo build software with Claude Code", isOn: Binding(get: { settings.codingEnabled },
+                                                                                 set: { settings.codingEnabled = $0; controller.codingSettingsChanged() }))
+                LabeledContent("Claude Code") {
+                    if ClaudeCode.find() != nil {
+                        Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else {
+                        Link("Get Claude Code…", destination: URL(string: "https://claude.com/claude-code")!)
+                    }
+                }
+            } header: { Text("Software") } footer: {
+                Text("""
+                Claude Code has its own sign-in and uses your Claude plan, even when Bimo itself runs on the free local model. The \
+                instructions and project files are sent to Anthropic. It works only in ~/Documents/Bimo/Projects, after you approve each \
+                project, and cannot run commands.
+                """)
+            }
+
             Section("Limits per task") {
                 Stepper(value: $settings.maxToolCalls, in: 20...400, step: 20) {
                     LabeledContent("Actions before pausing", value: "\(settings.maxToolCalls)")
