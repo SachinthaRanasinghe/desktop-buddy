@@ -53,13 +53,19 @@ The engine knows nothing about providers. Tools know nothing about AI. A new pro
 
 - **Journal.** Each tool call is saved as `started` before it runs and updated after it. The conversation is saved after every turn, separately from the task.
 - **Recovery.** At launch, tasks that were running become `interrupted`. On resume, every unanswered tool call is answered from the journal. A step that was `started` but never finished is checked on disk by the tool's `alreadyDone` check (for example: is the file gone from its source and present at its destination?), so nothing important is repeated.
-- **Errors.** Rate limits, server errors and network failures are retried 3 times with backoff, then the task becomes `interrupted`. Bad keys and other permanent errors pause the task with the provider's message.
+- **Errors.** Rate limits, server errors and network failures are retried 3 times with backoff, then the task becomes `interrupted` and is tried again by itself after 1, 5, 15, 30 and 60 minutes (sooner when the internet returns or the Mac wakes; not while offline, unless the model is local). After that Bimo says it stopped trying. Stop All ends the waiting too. Tasks interrupted by a crash or by quitting wait for you to press Resume. Bad keys and other permanent errors pause the task with the provider's message.
 - **Budget.** Each task has a maximum number of tool calls and tokens. At the limit it pauses; Resume grants another allowance.
+
+- **Low memory.** If macOS reports critical memory pressure for about a minute while a local model works, the task is stopped and tried again later. On Macs with 16 GB or less, the model is unloaded when the queue is empty.
+- **Too long.** If an online model says the conversation is too long, older results are shortened and the request is sent again (up to 4 times).
+- **No journal, no changes.** If progress cannot be saved (full disk), the task stops before the next change.
+- **Storage.** The conversation is added to line by line (`conversation.jsonl`) and deleted when the task ends. The activity log keeps about 10 MB.
 
 ## Honesty rules enforced by code
 
 - Every file-writing tool reads its output back: DOCX through two readers (our XML reader and AppKit's Word importer), PDF through PDFKit (pages and text), XLSX by checking sheets and rows. Only these checks set `verified`.
 - `finish_task` is a claim. The engine checks every listed output on disk. A missing or unverified output turns "completed" into "partly done", with a note in the report.
+- A change that failed, with nothing later of the same kind that worked, also turns "completed" into "partly done". (Seen with qwen3.5:4b, which claimed to have typed text while the screen was locked.)
 - Report facts (steps, files, checks, failures) come from the journal. Only the summary, decisions and next steps come from the model.
 
 ## Browser (Phase 2)
@@ -77,6 +83,7 @@ Bimo drives Google Chrome over the DevTools Protocol, written in Swift with no e
 | Web action | Permission |
 | --- | --- |
 | Search, open and read pages, scroll, go back, screenshots | "Visit websites": once per task (or always) |
+| Open an address on this Mac or the local network (`localhost`, `192.168…`, `.local`) | Asked per address; "any website" does not include them. If a page leads there by itself, Bimo does not read it. A public name that points to a local device is not recognised. |
 | Click, type, choose options on a site | "Click and type on <site>": per site |
 | Anything that may send, submit, apply, buy, publish, sign in or change an account (by button text, or a non-search form being submitted) | Asked every time and never remembered (hard gate) |
 | Typing passwords, payment card numbers, security codes | Never, not even with approval |
@@ -168,8 +175,12 @@ Bimo's AI gives the work to Claude Code, runs the result, looks at it, and sends
 
 ## Safety
 
-- **Paths.** Only inside the home folder. Never `~/Library`, `.ssh`, `.aws`, `.gnupg`, `.env*`, keys or certificates, even with approval.
+- **Paths.** Only inside the home folder. Never `~/Library`, `.ssh`, `.aws`, `.gnupg`, `.env*`, keys or certificates, even with approval. Also never: hidden items directly in the home folder (`.zshrc`, `.gitconfig`, `.claude`), and `.git` folders, because other programs run what is in them.
+- **Opening files.** Scripts, apps, installers and shortcuts are not opened, only shown in Finder. `.py` files count as scripts.
+- **Reading files.** Web page files are read as text without loading anything from the internet. Files over 100 MB, and Office files that unpack to more than 200 MB, are not read.
 - **Approvals.** Reading and writing need approval per folder: once, for this task, or always. Bimo's own workspace is always allowed.
+- **Questions** are shown on one line without invisible characters, so text from a page cannot disguise them.
+- **Online providers** must use https when a key or data leaves the Mac.
 - **Hard gates** (Trash, system settings, sending, submitting, publishing, buying) are asked every time and can never be remembered. Nothing is ever erased: removals go to the Trash, and nothing is overwritten unless asked.
 - **Untrusted content.** File text is treated as data. The prompt says so, and the gates hold even if a model is fooled.
 - **Secrets.** Secrets are redacted from logs, reports, step records and tool results sent to the model.
@@ -200,5 +211,6 @@ Other variables:
 - **Apps without AI.** Start the app with `open -n -W --env … --stdout <file>`, because from a terminal macOS checks the terminal's permission instead. `BUDDY_APP_SMOKE="allow:60|open:TextEdit|menu:File>New|type:text area=Hello|find:Hello"` runs the real app tools (needs Accessibility). `BUDDY_AGENT_APPS=TextEdit:Notes` approves apps in an AI run.
 - **App tests.** `AppControlTests` cover the rules, the engine with a pretend app, and the real driver reading, clicking and typing in a window of the test process (which needs no permission).
 - **Coding tests.** `ClaudeCodeTests` use a small script in place of Claude Code. `TEST_RUNNER_BUDDY_LIVE_CLAUDE=1 xcodebuild … test` also runs the real one, which uses a little of your plan. In an AI run, `BUDDY_AGENT_CODE=1` approves it.
+- **Hardening tests.** `HardeningTests`: hostile numbers, files and pages; lost connections, low memory, a disk that cannot be written; a 400-step task whose steps must stay under 0.1 s.
 - **Browser tests.** `BrowserIntegrationTests` drive real headless Chrome against `Tests/Fixtures/TestSite`, served by Python's built-in web server. They cover a multi-step search → result → job page → application form flow; a submit click the user denies, confirmed from the server log that nothing was posted; a password field that is never typed into; an injected page; 404, refused-connection and PDF-download handling; new-window links; and cancelling a page load.
 - **Screenshots.** `BUDDY_SNAPSHOT_UI=<dir>` also renders the task window and the Agent settings.

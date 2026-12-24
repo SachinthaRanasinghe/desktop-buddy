@@ -1,8 +1,31 @@
 # Development log
 
-## Latest change (2026-12-23): Agent mode, Phase 5 (schedule, watching, summaries)
+## Latest change (2026-12-24): Agent mode, Phase 6 (hardening)
 
-Branch `feature/agent-mode-phase5`. Design and limits: [docs/AGENT.md](docs/AGENT.md#schedule-phase-5).
+Branch `feature/agent-mode-phase6`. Details are in [docs/AGENT.md](docs/AGENT.md): Task lifecycle, Honesty rules, Browser, Safety.
+
+Found and fixed:
+- **Honesty:** qwen3.5:4b claimed to have typed text although the step failed, and the task counted as completed. The engine now catches this.
+- **Crashes:** very large or infinite numbers from an AI or a page; damaged Office files. Office files that unpack to gigabytes are refused.
+- **Security:** saved web pages loaded things from the internet when read; start-up files (`~/.zshenv`) and `.git` could be written; `open_item` ran scripts; "any website" included the router and services on this Mac; page text could distort permission questions; API keys could go over plain http; more kinds of secrets are redacted.
+- **Long runs:** tasks continue by themselves after a lost connection or sleep; the local model gives way under critical memory pressure and is unloaded when idle; conversations too long for an online model are shortened; no changes when progress cannot be saved. Steps late in a 400-step task took 247 ms, now 55 ms.
+- **Apps:** windows that are filled a moment after they appear (TextEdit's Open window) are waited for.
+
+Verified:
+- 211 tests (23 new); the real-window test is skipped while the screen is locked and passed earlier the same day.
+- Real Claude Code, on request: both live tests pass.
+- Real local model (qwen3.5:4b, 8 GB): read two files and wrote a summary, completed in 12 minutes; the model was out of memory (`/api/ps` empty) right after.
+- `scripts/build-release.sh` builds and its signature verifies.
+
+Not verified:
+- A real lost connection, real sleep and wake, and real critical memory pressure (tests simulate all three).
+- An AI-driven app task from start to finish. The local model now opens TextEdit and makes a new document in about 3 minutes, without running out of memory; the screen locked before it could type. Repeat with the Mac unlocked.
+- The browser test that once ended the test process: 12 repeats and every later full run passed. No crash report from it exists, so the cause stays unknown.
+- Sharing with other Macs needs an Apple Developer ID certificate for signing and notarizing ([docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)); there is no installer or updater.
+
+## Earlier (2026-12-23): Agent mode, Phase 5 (schedule, watching, summaries)
+
+On `main`. Design and limits: [docs/AGENT.md](docs/AGENT.md#schedule-phase-5).
 
 Verified:
 - 188 tests (17 new). In the last full run 187 passed; `readsAndOperatesARealWindow` (Phase 3) failed, probably because the screen locked during the run. Repeat it with the screen unlocked. The new tests include a page watch in real headless Chrome with a line that differs on every load.

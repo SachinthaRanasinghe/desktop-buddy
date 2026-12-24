@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Network
 import Observation
 
 /// Connects Agent mode to the rest of the app. With Agent mode off it holds only the settings:
@@ -21,6 +22,11 @@ final class AgentController {
     @ObservationIgnored private weak var coordinator: BuddyCoordinator?
     @ObservationIgnored private var window: AgentWindowController?
     @ObservationIgnored private var lastSpoken = Date.distantPast
+    @ObservationIgnored private var care: Timer?
+    @ObservationIgnored private var network: NWPathMonitor?
+    @ObservationIgnored private var online = true
+    @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored private var lowMemoryChecks = 0
     @ObservationIgnored var openSettings: () -> Void = {}
 
     init(settings: AgentSettings = AgentSettings(), coordinator: BuddyCoordinator?) {
@@ -92,10 +98,64 @@ final class AgentController {
             }
         }
         scheduler?.start()
+        startCare()
         registerHotKeys()
     }
 
+    /// Looks after long work: continues tasks after a lost connection or sleep, and gives way when the Mac is out of memory.
+    private func startCare() {
+        guard care == nil else { return }
+        let timer = Timer(timeInterval: 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.takeCare() } }
+        timer.tolerance = 5
+        RunLoop.main.add(timer, forMode: .common)
+        care = timer
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let up = path.status == .satisfied
+            Task { @MainActor in
+                guard let self, self.online != up else { return }
+                self.online = up
+                if up { self.connectionMayBeBack() }
+            }
+        }
+        monitor.start(queue: .global(qos: .utility))
+        network = monitor
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.connectionMayBeBack() }
+        }
+    }
+
+    private func stopCare() {
+        care?.invalidate(); care = nil
+        network?.cancel(); network = nil
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        wakeObserver = nil
+    }
+
+    private func connectionMayBeBack() {
+        // Wi-Fi needs a few seconds to be really usable.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, self.care != nil, self.online else { return }
+            self.engine?.retrySoon()
+            self.takeCare()
+        }
+    }
+
+    private func takeCare() {
+        engine?.resumeDue(online: online)
+        lowMemoryChecks = Self.isOutOfMemory() ? lowMemoryChecks + 1 : 0
+        // A short peak while a model loads is normal; a minute of it is not.
+        if lowMemoryChecks >= 4 { lowMemoryChecks = 0; engine?.stopForMemory() }
+    }
+
+    /// macOS's own "critical" memory pressure level.
+    static func isOutOfMemory() -> Bool {
+        var level: Int32 = 0, size = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 && level >= 4
+    }
+
     private func deactivate() {
+        stopCare()
         scheduler?.stop()
         if let engine {
             engine.stopAll()
@@ -221,7 +281,12 @@ final class AgentController {
             if task.status == .paused, let detail = task.statusDetail, detail.contains("not set up") || detail.contains("limit") {
                 coordinator.sayAgentLine("I had to pause: \(detail)", important: true)
             } else if task.status == .interrupted {
-                coordinator.sayAgentLine("I lost my connection, so I paused. You can resume from my task list.", important: true)
+                if task.retryAt == nil {
+                    coordinator.sayAgentLine("I couldn't continue \(task.title.lowercased()). My task list says why.", important: true)
+                    if task.routineID != nil { notify("Bimo stopped", task.title) }
+                } else if task.retries == 1 {
+                    coordinator.sayAgentLine("I have to wait a bit. I'll try again by myself.", important: false)
+                }
             }
         }
         // Sequential queue: the next task may already be starting.

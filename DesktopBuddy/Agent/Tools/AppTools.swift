@@ -94,6 +94,11 @@ func describeApp(_ app: AppTarget, _ snapshot: AppSnapshot, find: String? = nil,
     }
     if lines.isEmpty { out += find.map { "(Nothing matches “\($0)”.)\n" } ?? "(The window shows no readable text or controls.)\n" }
     out += "APP>>>\n"
+    if snapshot.window == "Open" {
+        out += "This is the window for opening existing files. For a new document use choose_menu with File > New.\n"
+    } else if snapshot.items.isEmpty {
+        out += "The app's menus still work: use choose_menu, for example File > New.\n"
+    }
     if from + shown < lines.count { out += "\(lines.count - from - shown) more lines: read_app with from \(from + shown), or find to search.\n" }
     if snapshot.hiddenRows > 0 && find == nil { out += "\(snapshot.hiddenRows) more list rows are scrolled out of view: use find to search all of them.\n" }
     if snapshot.truncated { out += "The window was too large to read completely.\n" }

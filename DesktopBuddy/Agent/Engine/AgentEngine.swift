@@ -39,6 +39,9 @@ final class AgentEngine {
     /// Delays between retries of transient AI errors. Shortened in tests.
     @ObservationIgnored var retryDelays: [Double] = [2, 6, 15]
 
+    /// Seconds until a task stopped by a connection problem is tried again: about two hours in all.
+    static let laterRetries: [Double] = [60, 300, 900, 1800, 3600]
+    @ObservationIgnored private var provider: AIProvider?
     @ObservationIgnored private var worker: Task<Void, Never>?
     /// The running provider's context window, when small (local models).
     @ObservationIgnored private var currentContextLimit: Int?
@@ -118,9 +121,13 @@ final class AgentEngine {
     }
 
     /// Puts a paused or interrupted task back in the queue (at the front).
-    func resume(_ id: UUID) {
+    func resume(_ id: UUID) { resume(id, byItself: false) }
+
+    private func resume(_ id: UUID, byItself: Bool) {
         guard let task = task(id), task.status.canResume else { return }
         update(id) { t in
+            t.retryAt = nil
+            if !byItself { t.retries = nil }
             // A task that ran out of budget gets another full allowance.
             if t.toolCallCount >= t.budget.maxToolCalls { t.budget.maxToolCalls = t.toolCallCount + currentBudget().maxToolCalls }
             if t.usage.total >= t.budget.maxTokens { t.budget.maxTokens = t.usage.total + currentBudget().maxTokens }
@@ -131,14 +138,53 @@ final class AgentEngine {
             let firstQueued = tasks.firstIndex { $0.status == .queued } ?? tasks.endIndex
             tasks.insert(item, at: firstQueued)
         }
-        log.add(.task, "Resumed", task: id)
+        log.add(.task, byItself ? "Trying again" : "Resumed", task: id)
         pump()
+    }
+
+    /// Continues tasks that a connection problem stopped, when their time has come. Called regularly.
+    func resumeDue(now: Date = .now, online: Bool = true) {
+        let due = tasks.filter { $0.status == .interrupted && ($0.retryAt ?? .distantFuture) <= now }
+        guard !due.isEmpty, online || (try? makeProvider())?.isLocal == true else { return }
+        for task in due { resume(task.id, byItself: true) }
+    }
+
+    /// The internet is back or the Mac woke up: no need to wait any longer.
+    func retrySoon(now: Date = .now) {
+        for task in tasks where task.status == .interrupted && task.retryAt != nil { update(task.id) { $0.retryAt = now } }
+    }
+
+    /// The Mac has been out of memory for a while: a local model would only make it unusable. Continues later.
+    func stopForMemory() {
+        guard let id = runningID, provider?.isLocal == true, task(id)?.status == .running, stopRequests[id] == nil else { return }
+        stopRequests[id] = .interrupted
+        worker?.cancel()
+    }
+
+    /// Marks a task as stopped by something that may pass, and plans the next try. After the last one the user decides.
+    private func interrupt(_ id: UUID, _ why: String) {
+        let count = task(id)?.retries ?? 0
+        update(id) {
+            $0.status = .interrupted
+            if count < Self.laterRetries.count {
+                let next = Date.now.addingTimeInterval(Self.laterRetries[count])
+                $0.retryAt = next
+                $0.retries = count + 1
+                $0.statusDetail = "\(why) Bimo tries again by itself around \(next.formatted(date: .omitted, time: .shortened))."
+            } else {
+                $0.retryAt = nil
+                $0.statusDetail = "\(why) Bimo tried \(count) times and stopped trying. Resume it when you are ready."
+            }
+        }
     }
 
     /// The global stop: cancels the running task and pauses everything queued.
     func stopAll() {
         for task in tasks where task.status == .queued {
             update(task.id) { $0.status = .paused; $0.statusDetail = "Paused by Stop All." }
+        }
+        for task in tasks where task.status == .interrupted && task.retryAt != nil {
+            update(task.id) { $0.status = .paused; $0.retryAt = nil; $0.retries = nil; $0.statusDetail = "Paused by Stop All." }
         }
         if let runningID { cancel(runningID) }
         log.add(.system, "Stop All pressed")
@@ -155,7 +201,11 @@ final class AgentEngine {
 
     private func pump() {
         guard runningID == nil, let next = tasks.first(where: { $0.status == .queued }) else {
-            if runningID == nil { endSleepPrevention() }
+            if runningID == nil {
+                endSleepPrevention()
+                provider?.release()
+                provider = nil
+            }
             return
         }
         runningID = next.id
@@ -204,6 +254,7 @@ final class AgentEngine {
             if let t = self.task(id) { onEvent?(.stopped(t)) }
             return
         }
+        self.provider = provider
         currentContextLimit = provider.contextLimit
         let resuming = !task.steps.isEmpty || task.status == .interrupted || !store.loadConversation(for: id).isEmpty
         let resumeReason = task.statusDetail ?? "it was paused"
@@ -228,6 +279,8 @@ final class AgentEngine {
         let offered = offeredTools(for: task.request, small: small)
         var nudges = 0
         var repeatsSkipped = 0
+        var limit = provider.contextLimit
+        var shortened = 0
         do {
             while true {
                 try Task.checkCancellation()
@@ -244,12 +297,23 @@ final class AgentEngine {
                 var sent = conversation
                 let system = AgentPrompts.system(compact: small)
                 let specs = offered
-                if let limit = provider.contextLimit {
+                if let limit {
                     sent = ContextFitter.fit(conversation, contextTokens: limit, system: system, tools: specs,
                                             reserveForReply: OllamaProvider.replyTokens)
                 }
-                let response = try await complete(provider, AIRequest(system: system, messages: sent, tools: specs), taskID: id)
-                update(id) { $0.usage = $0.usage + response.usage }
+                let response: AIResponse
+                do {
+                    response = try await complete(provider, AIRequest(system: system, messages: sent, tools: specs), taskID: id)
+                } catch let error as AIError where error.isTooLong && shortened < 4 {
+                    // The model's limit is not known beforehand: shorten older results until it fits.
+                    let size = ContextFitter.estimate(system) + specs.reduce(0) { $0 + ContextFitter.estimate($1.description + $1.inputSchema.jsonString) }
+                        + sent.reduce(0) { $0 + ContextFitter.estimate($1) }
+                    limit = Int(Double(size) * 0.7) + OllamaProvider.replyTokens
+                    shortened += 1
+                    log.add(.ai, "The conversation is too long for the model; shortening older results", task: id)
+                    continue
+                }
+                update(id) { $0.usage = $0.usage + response.usage; $0.retries = nil }
                 conversation.append(response.message)
                 store.saveConversation(conversation, for: id)
 
@@ -297,6 +361,14 @@ final class AgentEngine {
                 }
                 conversation.append(AIMessage(role: .user, toolResults: results))
                 store.saveConversation(conversation, for: id)
+                // The answers are safe in the conversation now; the journal needs only a short version.
+                if store.problem == nil {
+                    update(id) { t in
+                        for i in t.steps.indices where (t.steps[i].resultForModel?.utf8.count ?? 0) > 700 {
+                            t.steps[i].resultForModel = String(t.steps[i].resultForModel!.prefix(500)) + "…"
+                        }
+                    }
+                }
 
                 if let claim {
                     finalize(id, claim: claim, notes: [])
@@ -314,14 +386,18 @@ final class AgentEngine {
             let requested = stopRequests[id] ?? .paused
             if requested == .cancelled {
                 finishStopped(id, as: .cancelled, reason: "You cancelled the task.")
+            } else if requested == .interrupted {
+                interrupt(id, "Your Mac ran out of memory, so Bimo stopped the local AI model. Closing apps helps.")
+                log.add(.error, "Stopped: the Mac was out of memory", task: id)
+                if let t = self.task(id) { onEvent?(.stopped(t)) }
             } else {
                 update(id) { $0.status = .paused; $0.statusDetail = "Paused by you." }
                 log.add(.task, "Paused", task: id)
                 if let t = self.task(id) { onEvent?(.stopped(t)) }
             }
         } catch let error as AIError {
-            let status: TaskStatus = error.isTransient ? .interrupted : .paused
-            update(id) { $0.status = status; $0.statusDetail = error.localizedDescription }
+            if error.isTransient { interrupt(id, error.localizedDescription) }
+            else { update(id) { $0.status = .paused; $0.statusDetail = error.localizedDescription } }
             log.add(.error, "AI request failed: \(error.localizedDescription)", task: id)
             if let t = self.task(id) { onEvent?(.stopped(t)) }
         } catch {
@@ -436,6 +512,10 @@ final class AgentEngine {
 
         // 2. Journal before running, so a crash leaves a trace.
         record(step, taskID: taskID)
+        if tool.isMutating, let problem = store.problem {
+            // Without a journal an interruption could not be sorted out afterwards.
+            throw ToolError.failed("Bimo could not save its progress (\(problem)), so it stopped before changing anything else. Check that your disk is not full, then resume.")
+        }
         if tool.isMutating { log.add(.step, "Started: \(summary)", task: taskID) }
 
         let stepID = step.id
@@ -621,6 +701,10 @@ final class AgentEngine {
             outcome = .partial
             engineNotes.append("Marked as partly done because not every output passed its check.")
         }
+        if outcome == .completed, let step = Self.unresolvedFailure(in: task.steps) {
+            outcome = .partial
+            engineNotes.append("Marked as partly done: “\(step.summary)” failed and nothing after it made up for that, whatever the summary says.")
+        }
         let failed = task.steps.filter { $0.state == .failed || $0.state == .denied }
         if outcome == .completed && failed.contains(where: { $0.mutating }) {
             engineNotes.append("\(failed.count) step(s) failed or were not allowed along the way; see Results.")
@@ -653,6 +737,7 @@ final class AgentEngine {
         task.report = report
         if outcome == .completed { for i in task.plan.indices { task.plan[i].state = .done } }
         replace(task)
+        store.deleteConversation(for: id)
         writeReport(id)
         if let t = self.task(id) {
             memory.remember(kind: .taskResult, title: t.title,
@@ -661,6 +746,19 @@ final class AgentEngine {
             log.add(.task, "Finished: \(outcome.title)", task: id)
             onEvent?(.finished(t))
         }
+    }
+
+    /// A change that failed, with no later change of the same kind (in apps, on the web, in projects, with files) that worked.
+    /// Small models sometimes report such a step as done. Things the user did not allow are a decision, not a failure.
+    static func unresolvedFailure(in steps: [TaskStep]) -> TaskStep? {
+        func family(_ tool: String) -> Int {
+            ToolRegistry.appToolNames.contains(tool) ? 1 : ToolRegistry.browserToolNames.contains(tool) ? 2 : ToolRegistry.codingToolNames.contains(tool) ? 3 : 4
+        }
+        for (index, step) in steps.enumerated() where step.mutating && step.state == .failed {
+            let fixed = steps[(index + 1)...].contains { $0.mutating && ($0.state == .succeeded || $0.state == .alreadyDone) && family($0.tool) == family(step.tool) }
+            if !fixed { return step }
+        }
+        return nil
     }
 
     private func appsUsed(_ steps: [TaskStep], _ task: AgentTask) -> [String] {
@@ -691,6 +789,7 @@ final class AgentEngine {
                 ? ["Some changes were already made before the task stopped; they are listed above."] : [],
             needsUserInput: false, engineNotes: [], generatedAt: .now)
         replace(task)
+        store.deleteConversation(for: id)
         writeReport(id)
         log.add(.task, "\(status.title): \(reason)", task: id)
         if let t = self.task(id) { onEvent?(.stopped(t)) }

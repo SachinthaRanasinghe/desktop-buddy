@@ -433,6 +433,20 @@ struct MoveToTrashTool: AgentTool {
 }
 
 struct OpenItemTool: AgentTool {
+    /// Files that would run something when opened. Commands go through run_project, which walls them off.
+    static let runnable = WebPolicy.blockedDownloadExtensions.union([
+        "fileloc", "ftploc", "url", "shortcut", "wflow", "scptd", "osax", "saver", "py", "pyw", "pyc", "vbs", "ps1", "fish", "csh", "ksh",
+        "service", "qlgenerator", "bundle", "framework", "xpi", "crx", "alfredworkflow", "ipa"])
+
+    static func checkOpens(_ url: URL) throws {
+        var isFolder: ObjCBool = false
+        _ = fm.fileExists(atPath: url.path, isDirectory: &isFolder)
+        let program = !isFolder.boolValue && url.pathExtension.isEmpty && fm.isExecutableFile(atPath: url.path)
+        if program || runnable.contains(url.pathExtension.lowercased()) {
+            throw ToolError.notAllowed("Opening \(url.lastPathComponent) would run it, so Bimo does not open it. Show it in Finder instead (reveal: true); the user can open it themselves.")
+        }
+    }
+
     let name = "open_item"
     let description = "Open a file in its default app, or show it in Finder (reveal: true). Use only when the user asked to see something."
     var schema: JSONValue {
@@ -444,6 +458,7 @@ struct OpenItemTool: AgentTool {
     }
     func permissions(_ input: ToolInput, _ context: ToolContext) throws -> [PermissionRequest] {
         let url = try context.resolve(try input.string("path"))
+        if !input.bool("reveal", default: false) { try Self.checkOpens(url) }
         return [PermissionRequest(category: .appControl, scope: permissionScope(for: url),
                                   action: "\(input.bool("reveal", default: false) ? "Show \(context.display(url)) in Finder" : "Open \(context.display(url))")")]
     }
@@ -454,6 +469,7 @@ struct OpenItemTool: AgentTool {
             NSWorkspace.shared.activateFileViewerSelecting([url])
             return ToolResult(forModel: "Showed \(context.display(url)) in Finder.")
         }
+        try Self.checkOpens(url)
         guard NSWorkspace.shared.open(url) else { throw ToolError.failed("macOS could not open \(context.display(url)).") }
         return ToolResult(forModel: "Asked macOS to open \(context.display(url)) (opening was requested; the app's own result is not checked).")
     }

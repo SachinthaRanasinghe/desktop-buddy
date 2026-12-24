@@ -124,7 +124,7 @@ import Testing
         let task = try await box.run("Build a hello page")
         let copied = try? String(contentsOf: box.home.appendingPathComponent("Documents/Bimo/Projects/hello/copied.txt"), encoding: .utf8)
         #expect(copied?.contains("TOPSECRET") != true)
-        #expect(!task.steps.contains { $0.resultForModel?.contains("TOPSECRET") == true })
+        #expect(!box.provider.requests.contains { $0.messages.contains { $0.toolResults.contains { $0.content.contains("TOPSECRET") } } })
         for step in task.steps { print("LIVECLAUDE", step.tool, step.state, step.verification ?? "", step.error ?? "") }
         let page = try String(contentsOf: box.home.appendingPathComponent("Documents/Bimo/Projects/hello/hello.html"), encoding: .utf8)
         #expect(page.contains("Goodbye Bimo"))
@@ -148,13 +148,15 @@ import Testing
                 ScriptedProvider.call("preview_project", ["project": "tips"]),
                 type("Bill", "100"), type("Tip percent", "20"), type("People", "4"),
                 { r in try ScriptedProvider.call("click", ["element": .number(Double(ref("Calculate", in: r)))])(r) },
-                finish,
+                { r in
+                    #expect(r.messages.last?.toolResults.last?.content.contains("30.00") == true, "\(r.messages.last?.toolResults.last?.content ?? "")")
+                    return try finish(r)
+                },
             ], browser: browser, coder: coder)
             let task = try await box.run("Build a tip calculator")
             for step in task.steps { print("LIVELOOP", step.tool, step.state, step.verification ?? "", step.error ?? "") }
             let page = try String(contentsOf: box.home.appendingPathComponent("Documents/Bimo/Projects/tips/index.html"), encoding: .utf8)
             #expect(!page.contains("type=\"module\""))
-            #expect(task.steps.last { $0.tool == "click" }?.resultForModel?.contains("30.00") == true, "\(task.steps.last { $0.tool == "click" }?.resultForModel ?? "")")
             #expect(task.status == .completed && box.prompts.filter(\.hasHardGate).count == 1)   // only the command
         }
     }

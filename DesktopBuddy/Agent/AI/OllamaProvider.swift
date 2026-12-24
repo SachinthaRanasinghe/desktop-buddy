@@ -25,6 +25,15 @@ final class OllamaProvider: AIProvider {
     var id: String { "ollama:\(model)" }
     var displayName: String { "Ollama on this Mac · \(model)" }
     var contextLimit: Int? { contextTokens }
+    var isLocal: Bool { true }
+
+    /// Takes the model out of memory. On Macs with 16 GB or less it would otherwise keep about 4 GB for 20 more minutes.
+    func release() {
+        guard ProcessInfo.processInfo.physicalMemory <= 17_179_869_184 else { return }
+        let url = baseURL.appendingPathComponent("api/generate"), body: JSONValue = ["model": .string(model), "keep_alive": 0], session = session
+        Task { _ = try? await AIHTTP.post(url, headers: [:], body: body, timeout: 30, session: session) }
+    }
+
     /// Longest reply allowed; tool calls are short, documents are written in parts if needed.
     static let replyTokens = 3072
 

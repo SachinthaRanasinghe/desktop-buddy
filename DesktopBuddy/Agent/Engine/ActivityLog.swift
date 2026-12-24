@@ -19,6 +19,7 @@ final class ActivityLog {
     private(set) var recent: [Entry] = []
     @ObservationIgnored private let fileURL: URL?
     @ObservationIgnored private let keep = 500
+    @ObservationIgnored var maxSize: UInt64 = 5_000_000
 
     init(fileURL: URL?) {
         self.fileURL = fileURL
@@ -50,8 +51,14 @@ final class ActivityLog {
         }
         guard let handle = try? FileHandle(forWritingTo: fileURL) else { return }
         defer { try? handle.close() }
-        _ = try? handle.seekToEnd()
+        let size = (try? handle.seekToEnd()) ?? 0
         try? handle.write(contentsOf: line)
+        if size > maxSize {
+            // Keeps the current and one older file.
+            let old = fileURL.deletingPathExtension().appendingPathExtension("old.jsonl")
+            try? fm.removeItem(at: old)
+            try? fm.moveItem(at: fileURL, to: old)
+        }
     }
 
     private func loadTail() {

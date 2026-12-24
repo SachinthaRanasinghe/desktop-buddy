@@ -108,7 +108,12 @@ final class AppControlService {
 
     /// Reads the window and forgets what was judged before, since the numbers are new.
     func read(_ session: AppSession, everything: Bool = false) async throws -> AppSnapshot {
-        let snapshot = try await driver.read(session.app, everything: everything, renumber: true)
+        var snapshot = try await driver.read(session.app, everything: everything, renumber: true)
+        // Some windows, such as macOS's Open window, appear first and are filled a moment later.
+        for _ in 0..<6 where snapshot.window != nil && snapshot.items.isEmpty {
+            try await Task.sleep(for: .seconds(settleTime))
+            snapshot = try await driver.read(session.app, everything: everything, renumber: true)
+        }
         session.judged = [:]
         return snapshot
     }

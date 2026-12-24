@@ -80,6 +80,13 @@ enum AIError: Error, Equatable, LocalizedError {
     case network(String)
     case decoding(String)
 
+    /// The conversation is longer than the model can read. Services say this in their own words.
+    var isTooLong: Bool {
+        guard case .http(let status, let body) = self, [0, 400, 413, 422].contains(status) else { return false }
+        return status == 413 || body.range(of: #"context.{0,20}(length|window|size|limit)|too long|too many (input )?tokens|maximum.{0,40}tokens|token limit|reduce the length|exceeds?.{0,30}context"#,
+                                           options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     /// Worth retrying later (rate limits, overloaded servers, dropped connections).
     var isTransient: Bool {
         switch self {
@@ -108,10 +115,16 @@ protocol AIProvider: AnyObject {
     /// Context window in tokens when it is small enough that the engine should trim old results (local models).
     var contextLimit: Int? { get }
     func complete(_ request: AIRequest) async throws -> AIResponse
+    /// Runs on this Mac: needs no internet, but its memory.
+    var isLocal: Bool { get }
+    /// Nothing left to do for now: give back what the model holds.
+    func release()
 }
 
 extension AIProvider {
     var contextLimit: Int? { nil }
+    var isLocal: Bool { false }
+    func release() {}
 }
 
 /// Shared HTTP helper for provider adapters.

@@ -132,6 +132,7 @@ final class CDPConnection {
     private func shutDown() {
         guard isOpen else { return }
         isOpen = false
+        session.finishTasksAndInvalidate()
         let waiting = pending
         pending = [:]
         for continuation in waiting.values { continuation.resume(throwing: BrowserError.disconnected) }

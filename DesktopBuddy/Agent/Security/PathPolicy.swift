@@ -17,7 +17,7 @@ nonisolated struct PathPolicy: Sendable {
         var errorDescription: String? {
             switch self {
             case .outsideHome(let p): "\(p) is outside your home folder. Bimo only works inside your home folder."
-            case .sensitive(let p): "\(p) may hold passwords, keys or app data, so Bimo never touches it."
+            case .sensitive(let p): "\(p) may hold passwords, keys, app data or start-up settings, so Bimo never touches it."
             case .invalid(let p): "\(p) is not a valid path."
             }
         }
@@ -75,9 +75,14 @@ nonisolated struct PathPolicy: Sendable {
         let homePath = home.path
         guard path == homePath || path.hasPrefix(homePath + "/") else { throw Violation.outsideHome(display(url)) }
         let relative = String(path.dropFirst(homePath.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        for folder in Self.blockedFolders where relative == folder || relative.hasPrefix(folder + "/") {
+        let lower = relative.lowercased()
+        for folder in Self.blockedFolders where lower == folder.lowercased() || lower.hasPrefix(folder.lowercased() + "/") {
             throw Violation.sensitive(display(url))
         }
+        // Hidden items directly in the home folder are settings that programs read and run (.zshrc, .gitconfig, .claude);
+        // Git runs what is in .git. Writing there would run commands outside every other check.
+        let parts = lower.split(separator: "/")
+        if parts.first?.hasPrefix(".") == true || parts.contains(".git") { throw Violation.sensitive(display(url)) }
         let name = url.lastPathComponent.lowercased()
         if Self.blockedNames.contains(name) || name.hasPrefix(".env") || name.hasPrefix("id_rsa")
             || Self.blockedExtensions.contains(url.pathExtension.lowercased()) {

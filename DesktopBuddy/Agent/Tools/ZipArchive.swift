@@ -54,6 +54,8 @@ enum ZipArchive {
 
     // MARK: Reading
 
+    static let maxUnpacked = 200 * 1_048_576
+
     /// Reads every entry. Throws on damaged packages or CRC mismatches.
     static func read(_ data: Data) throws -> [Entry] {
         let bytes = [UInt8](data)
@@ -68,12 +70,16 @@ enum ZipArchive {
         let count = Int(u16(bytes, eocd + 10))
         var p = Int(u32(bytes, eocd + 16))
         var entries: [Entry] = []
+        var total = 0
         for _ in 0..<count {
             guard p + 46 <= bytes.count, u32(bytes, p) == 0x02014b50 else { throw ZipError.corrupt("central directory") }
             let method = u16(bytes, p + 10)
             let crc = u32(bytes, p + 16)
             let compressed = Int(u32(bytes, p + 20))
             let size = Int(u32(bytes, p + 24))
+            // A tiny file can claim to unpack to gigabytes.
+            total += max(size, compressed)
+            guard total <= maxUnpacked else { throw ZipError.unsupported("contents larger than \(maxUnpacked / 1_048_576) MB") }
             let nameLength = Int(u16(bytes, p + 28)), extraLength = Int(u16(bytes, p + 30)), commentLength = Int(u16(bytes, p + 32))
             let localOffset = Int(u32(bytes, p + 42))
             guard p + 46 + nameLength <= bytes.count else { throw ZipError.corrupt("name") }
@@ -99,6 +105,7 @@ enum ZipArchive {
 
     private static func inflate(_ data: Data, expectedSize: Int) throws -> Data {
         if expectedSize == 0 { return Data() }
+        guard !data.isEmpty else { throw ZipError.corrupt("deflate stream") }
         var output = Data(count: expectedSize)
         let written = output.withUnsafeMutableBytes { dst in
             data.withUnsafeBytes { src in

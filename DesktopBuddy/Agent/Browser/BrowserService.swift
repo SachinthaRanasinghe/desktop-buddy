@@ -109,7 +109,8 @@ final class BrowserService {
         tabs[taskID] = tab
         if let lastURL = previous?.currentURL, let url = URL(string: lastURL), lastURL != "about:blank" {
             tab.reopenNote = "Bimo's tab for this task had been closed, so it was reopened at \(lastURL)."
-            _ = try? await tab.navigate(to: url)
+            tab.localSites = previous?.localSites ?? []
+            _ = try? await tab.navigate(to: url, approved: false)
         }
         return tab
     }
@@ -222,7 +223,13 @@ final class BrowserService {
 
 /// One Chrome tab driven over a flattened DevTools session.
 final class BrowserTab {
-    unowned let service: BrowserService
+    private weak var service: BrowserService?
+    private func browser() throws -> BrowserService {
+        guard let service else { throw BrowserError.disconnected }
+        return service
+    }
+    /// Local network sites the user approved for this tab. Pages from the internet must not lead Bimo to others.
+    var localSites: Set<String> = []
     let connection: CDPConnection
     let targetID: String
     let sessionID: String
@@ -339,7 +346,10 @@ final class BrowserTab {
     }
 
     /// Opens an address and waits for the page to load (or for a download to start).
-    func navigate(to url: URL, timeout: Double = 30) async throws -> Navigation {
+    /// `approved` is false for addresses a page chose itself.
+    func navigate(to url: URL, timeout: Double = 30, approved: Bool = true) async throws -> Navigation {
+        let service = try browser()
+        if approved, WebPolicy.isLocal(url.host ?? "") { localSites.insert(WebPolicy.site(of: url)) }
         try await service.pace(for: WebPolicy.site(of: url))
         documentStatus = nil
         judged = [:]
@@ -356,6 +366,13 @@ final class BrowserTab {
         await waitForLoad(timeout: timeout)
         if let download = try await service.waitForNewDownload(after: downloadsBefore, timeout: 0.3) { return .download(download) }
         return .page(try await state())
+    }
+
+    /// Stops Bimo from reading a local page that the user was not asked about.
+    func checkPlace(_ address: String) throws {
+        let site = WebPolicy.site(address)
+        guard WebPolicy.isLocal(site), !localSites.contains(site) else { return }
+        throw ToolError.notAllowed("The page led to \(site), a device or service on the local network. Bimo did not read it. Use open_page with that address if the task needs it; the user is asked first.")
     }
 
     func state() async throws -> PageState {
@@ -404,9 +421,9 @@ final class BrowserTab {
         }
         if let (id, url) = popups.first {
             popups.removeAll()
-            _ = try? await service.connect().send("Target.closeTarget", ["targetId": .string(id)], timeout: 5)
+            _ = try? await browser().connect().send("Target.closeTarget", ["targetId": .string(id)], timeout: 5)
             if let target = URL(string: url), target.scheme?.hasPrefix("http") == true {
-                _ = try? await navigate(to: target)
+                _ = try? await navigate(to: target, approved: false)
             }
         }
     }

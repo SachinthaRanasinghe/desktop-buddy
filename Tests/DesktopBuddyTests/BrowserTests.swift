@@ -115,7 +115,7 @@ final class TestWebServer {
     var requests: String { (try? String(contentsOf: log, encoding: .utf8)) ?? "" }
 
     deinit {
-        process.terminate()
+        if process.isRunning { process.terminate() }
         try? FileManager.default.removeItem(at: log)
     }
 }

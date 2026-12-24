@@ -44,7 +44,7 @@ enum JSONValue: Codable, Equatable, Sendable {
     var stringValue: String? {
         switch self {
         case .string(let s): s
-        case .number(let n): n.rounded() == n ? String(Int64(n)) : String(n)
+        case .number(let n): Int64(exactly: n).map(String.init) ?? String(n)
         case .bool(let b): String(b)
         default: nil
         }
@@ -58,7 +58,8 @@ enum JSONValue: Codable, Equatable, Sendable {
         }
     }
 
-    var intValue: Int? { doubleValue.map { Int($0) } }
+    /// Nil for numbers no Int can hold. They come from AI models and web pages, so any value is possible.
+    var intValue: Int? { doubleValue.flatMap { Int(exactly: $0.rounded(.towardZero)) } }
 
     var boolValue: Bool? {
         switch self {

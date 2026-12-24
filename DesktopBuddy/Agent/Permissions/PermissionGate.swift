@@ -29,6 +29,18 @@ final class PermissionGate {
         self.grants = grants
     }
 
+    /// The question as shown. Button names and file names come from others: line breaks or invisible characters
+    /// in them must not make the question look like something else.
+    static func shown(_ text: String) -> String {
+        let clean = String(String.UnicodeScalarView(text.unicodeScalars.map { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned: " "
+            default: scalar
+            }
+        })).split(separator: " ").joined(separator: " ")
+        return clean.count > 900 ? "\(clean.prefix(900))… (\(clean.count - 900) more characters)" : clean
+    }
+
     /// Returns the decision covering all `requests`. `.allowOnce` when everything was already granted.
     func authorize(_ requests: [PermissionRequest], taskID: UUID, taskTitle: String) async -> PermissionDecision {
         var seen = Set<String>()
@@ -38,7 +50,7 @@ final class PermissionGate {
         }
         guard !open.isEmpty else { return .allowOnce }
 
-        let prompt = PermissionPrompt(taskID: taskID, taskTitle: taskTitle, requests: open, createdAt: .now)
+        let prompt = PermissionPrompt(taskID: taskID, taskTitle: taskTitle, requests: open.map { var r = $0; r.action = Self.shown(r.action); return r }, createdAt: .now)
         var decision: PermissionDecision
         if let autoResponder {
             decision = autoResponder(prompt)

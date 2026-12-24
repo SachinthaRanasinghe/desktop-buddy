@@ -112,6 +112,11 @@ enum AIProviderFactory {
         guard let url = URL(string: baseURL.trimmingCharacters(in: .whitespaces)), url.scheme != nil else {
             throw AIError.notConfigured("the base URL is not valid")
         }
+        let isLocal = ["localhost", "127.0.0.1", "::1"].contains(url.host() ?? "")
+        // Over plain http anyone on the network could read the key and everything Bimo sends.
+        if url.scheme?.lowercased() != "https", !isLocal, kind != .ollama {
+            throw AIError.notConfigured("the base URL must start with https://")
+        }
         switch kind {
         case .ollama:
             return OllamaProvider(model: model, baseURL: url)
@@ -120,7 +125,6 @@ enum AIProviderFactory {
             return AnthropicProvider(apiKey: apiKey, model: model, effort: effort, baseURL: url)
         case .openAICompatible:
             // Local servers (Ollama, LM Studio) need no key.
-            let isLocal = ["localhost", "127.0.0.1"].contains(url.host() ?? "")
             guard isLocal || !(apiKey ?? "").isEmpty else { throw AIError.notConfigured("add an API key") }
             return OpenAICompatibleProvider(apiKey: apiKey, model: model, baseURL: url)
         }

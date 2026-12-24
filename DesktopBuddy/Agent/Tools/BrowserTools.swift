@@ -21,6 +21,15 @@ private func browseRequest(_ action: String) -> PermissionRequest {
     PermissionRequest(category: .browser, scope: WebScope.anySite, action: action)
 }
 
+/// Opening an address: covered by "any website", except this Mac and the local network, which are asked by name.
+private func openRequests(_ url: URL, _ action: String, _ context: ToolContext) throws -> [PermissionRequest] {
+    guard WebPolicy.isLocal(url.host ?? "") else { return [browseRequest(action)] }
+    if let port = url.port, port == context.browser?.launcher.savedPort { throw ToolError.notAllowed("This address controls Bimo's own browser.") }
+    let site = WebPolicy.site(of: url)
+    return [browseRequest(action), PermissionRequest(category: .browserAction, scope: WebScope.site(site),
+                                                     action: "Open \(site), which is on this Mac or your local network, not the internet")]
+}
+
 private func refInput(_ input: ToolInput) throws -> Int {
     guard let ref = input.raw["element"]?.intValue, ref > 0 else {
         throw ToolError.invalidInput("'element' must be the number of an element from the last page listing, e.g. 12")
@@ -60,6 +69,7 @@ func describePage(_ tab: BrowserTab, maxText: Int = 8000, textOffset: Int = 0, m
     let maxText = compact ? min(maxText, 3500) : maxText
     let maxElements = compact ? min(maxElements, 50) : maxElements
     let state = try await tab.state()
+    try tab.checkPlace(state.url)
     let snap = try await tab.evaluate(BrowserScripts.snapshot(textOffset: textOffset, maxText: maxText, elementOffset: elementOffset,
                                                               maxElements: maxElements, find: find))
     let total = snap["textLength"]?.intValue ?? 0
@@ -177,7 +187,7 @@ struct OpenPageTool: AgentTool {
     func summary(_ input: ToolInput, _ context: ToolContext) -> String { "Open \(input.optionalString("url") ?? "a page")" }
     func permissions(_ input: ToolInput, _ context: ToolContext) throws -> [PermissionRequest] {
         let url = try WebPolicy.checkURL(try input.string("url"))
-        return [browseRequest("Visit websites in Bimo's browser (starting with \(WebPolicy.site(of: url)))")]
+        return try openRequests(url, "Visit websites in Bimo's browser (starting with \(WebPolicy.site(of: url)))", context)
     }
     func run(_ input: ToolInput, _ context: ToolContext) async throws -> ToolResult {
         let url = try WebPolicy.checkURL(try input.string("url"))
@@ -435,7 +445,7 @@ struct DownloadFileTool: AgentTool {
                                       action: "Save downloads in \(context.display(folder))")
         if let raw = input.optionalString("url") {
             let url = try WebPolicy.checkURL(raw)
-            return [browseRequest("Visit websites in Bimo's browser (downloading from \(WebPolicy.site(of: url)))"), write]
+            return try openRequests(url, "Visit websites in Bimo's browser (downloading from \(WebPolicy.site(of: url)))", context) + [write]
         }
         let ref = try refInput(input)
         let tab = try openTab(context)
@@ -484,6 +494,7 @@ struct SaveScreenshotTool: AgentTool {
     }
     func run(_ input: ToolInput, _ context: ToolContext) async throws -> ToolResult {
         let tab = try openTab(context)
+        try tab.checkPlace(try await tab.state().url)
         let data = try await tab.screenshot()
         let folder = context.outputFolder.appendingPathComponent("Screenshots", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

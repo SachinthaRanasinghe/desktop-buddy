@@ -88,6 +88,24 @@ enum WebPolicy {
         return url
     }
 
+    /// This Mac or a device on the local network (router, printer, a service on this Mac), as far as the address itself shows.
+    static func isLocal(_ host: String) -> Bool {
+        let h = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        if h.isEmpty { return false }
+        if h.contains(":") {
+            return h == "::1" || h == "::" || h.hasPrefix("fe8") || h.hasPrefix("fe9") || h.hasPrefix("fea") || h.hasPrefix("feb")
+                || h.hasPrefix("fc") || h.hasPrefix("fd") || h.hasPrefix("::ffff:")
+        }
+        if h == "localhost" || [".localhost", ".local", ".lan", ".home", ".internal", ".home.arpa"].contains(where: h.hasSuffix) { return true }
+        var address = in_addr()
+        // Also understands other spellings, such as 2130706433 or 0x7f.1.
+        if inet_aton(h, &address) != 0 {
+            let ip = UInt32(bigEndian: address.s_addr), a = ip >> 24, b = (ip >> 16) & 255
+            return a == 0 || a == 10 || a == 127 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168) || (a == 169 && b == 254) || (a == 100 && (64...127).contains(b))
+        }
+        return !h.contains(".")
+    }
+
     /// Lowercased host without "www.".
     static func site(of url: URL?) -> String {
         guard var host = url?.host?.lowercased() else { return "" }

@@ -525,6 +525,9 @@ enum DocumentReader {
     /// Plain text of a document, or nil when the format cannot be read.
     static func text(of url: URL) -> String? {
         let ext = url.pathExtension.lowercased()
+        // Larger files would not fit in the AI's view anyway, and could use up the Mac's memory.
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int ?? 0
+        guard size <= maxFileSize else { return nil }
         switch ext {
         case "pdf":
             return PDFDocument(url: url)?.string
@@ -533,21 +536,45 @@ enum DocumentReader {
                let xml = entries.first(where: { $0.path == "word/document.xml" }) {
                 return docxText(String(decoding: xml.data, as: UTF8.self))
             }
-            return attributedText(url)
+            return attributedText(url, .officeOpenXML)
         case "xlsx":
             guard let data = try? Data(contentsOf: url), let entries = try? ZipArchive.read(data) else { return nil }
             return xlsxText(entries)
-        case "doc", "rtf", "rtfd", "odt", "html", "htm", "webarchive":
-            return attributedText(url)
+        case "doc": return attributedText(url, .docFormat)
+        case "rtf": return attributedText(url, .rtf)
+        case "rtfd": return attributedText(url, .rtfd)
+        case "odt": return attributedText(url, .openDocument)
+        case "html", "htm": return plainText(url).map(htmlText)
+        case "webarchive": return nil
         default:
-            guard let data = try? Data(contentsOf: url) else { return nil }
-            if data.prefix(8000).contains(0) { return nil } // binary
-            return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+            return plainText(url)
         }
     }
 
-    private static func attributedText(_ url: URL) -> String? {
-        (try? NSAttributedString(url: url, options: [:], documentAttributes: nil))?.string
+    static let maxFileSize = 100 * 1_048_576
+
+    private static func plainText(_ url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if data.prefix(8000).contains(0) { return nil } // binary
+        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+    }
+
+    /// The format is fixed: left to guess, macOS would treat a disguised web page as one and load things from the internet.
+    private static func attributedText(_ url: URL, _ type: NSAttributedString.DocumentType) -> String? {
+        (try? NSAttributedString(url: url, options: [.documentType: type], documentAttributes: nil))?.string
+    }
+
+    /// The text of a web page file, without loading anything it links to (macOS's own HTML reader fetches images).
+    static func htmlText(_ html: String) -> String {
+        var s = html
+        for (pattern, with) in [("(?is)<!--.*?-->", " "), ("(?is)<(script|style|head|noscript|template)\\b.*?</\\1\\s*>", " "), ("\\s+", " "),
+                                ("(?i)<br\\s*/?>|</(p|div|h[1-6]|li|tr|section|article|ul|ol|table|blockquote|pre)\\s*>", "\n"), ("(?i)</t[dh]\\s*>", "\t"), ("<[^>]*>", "")] {
+            s = s.replacingOccurrences(of: pattern, with: with, options: .regularExpression)
+        }
+        for (entity, char) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&amp;", "&")] {
+            s = s.replacingOccurrences(of: entity, with: char)
+        }
+        return s.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     static func docxText(_ xml: String) -> String {

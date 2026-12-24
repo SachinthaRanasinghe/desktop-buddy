@@ -165,6 +165,9 @@ struct AgentTask: Codable, Identifiable, Equatable, Sendable {
     var scheduleNote: String?
     /// Paused because no AI provider was ready, not by the user.
     var couldNotStart: Bool?
+    /// After a connection problem: when Bimo tries again by itself, and how often it has since the last answer.
+    var retryAt: Date?
+    var retries: Int?
 
     var lastSuccessfulStep: TaskStep? { steps.last { $0.state == .succeeded || $0.state == .alreadyDone } }
 
