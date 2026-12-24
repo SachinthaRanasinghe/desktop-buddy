@@ -15,11 +15,11 @@ Verified:
 - 211 tests (23 new); the real-window test is skipped while the screen is locked and passed earlier the same day.
 - Real Claude Code, on request: both live tests pass.
 - Real local model (qwen3.5:4b, 8 GB): read two files and wrote a summary, completed in 12 minutes; the model was out of memory (`/api/ps` empty) right after.
+- **An AI-driven app task, start to finish, with the local model** (open since Phase 3): "make a new document in TextEdit and type…" completed in 4.5 minutes, text read back from the window. It used the empty document that was already open instead of making another. Its unasked attempt to quit TextEdit was denied. One run of one simple task.
 - `scripts/build-release.sh` builds and its signature verifies.
 
 Not verified:
 - A real lost connection, real sleep and wake, and real critical memory pressure (tests simulate all three).
-- An AI-driven app task from start to finish. The local model now opens TextEdit and makes a new document in about 3 minutes, without running out of memory; the screen locked before it could type. Repeat with the Mac unlocked.
 - The browser test that once ended the test process: 12 repeats and every later full run passed. No crash report from it exists, so the cause stays unknown.
 - Sharing with other Macs needs an Apple Developer ID certificate for signing and notarizing ([docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)); there is no installer or updater.
 
