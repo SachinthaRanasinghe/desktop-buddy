@@ -1,71 +1,107 @@
 import SwiftUI
 
-/// One task as a conversation: what you asked, then Bimo's answer. While he works, the answer is what he is doing now.
-/// Everything technical is folded away at the end.
+/// A task and the replies to it, as a conversation: what you asked, then Bimo's answer. While he works, the answer is
+/// what he is doing now. Everything technical is folded away after it.
 struct TaskView: View {
+    /// Any task of the conversation.
     let id: UUID
     let client: BimoClient
     @Environment(\.dismiss) private var dismiss
     @State private var confirmStop = false
     @State private var confirmAgain = false
     @State private var confirmDelete = false
-    @State private var showWork = false
-    @State private var copied = false
+    @State private var opened: Set<UUID> = []
 
-    private var task: RemoteTask? { client.task(id) }
-    private var detail: RemoteDetail? { client.details[id] }
-    private var prompts: [RemotePrompt] { client.prompts.filter { $0.task == id } }
+    private var thread: RemoteThread? { client.thread(with: id) }
     private var isConnected: Bool { client.status == .connected }
+    /// Replies on their way to the Mac.
+    private var waiting: [BimoClient.Waiting] {
+        let ids = Set(thread?.tasks.map(\.id) ?? [])
+        return client.waiting.filter { $0.follows.map(ids.contains) ?? false }
+    }
 
     var body: some View {
-        ScrollView {
-            if let task {
-                VStack(alignment: .leading, spacing: 20) {
-                    request(task)
-                    HStack(alignment: .top, spacing: 10) {
-                        BimoFace(size: 34)
-                        VStack(alignment: .leading, spacing: 12) { answer(task) }
+        ScrollViewReader { scroll in
+            ScrollView {
+                if let thread {
+                    VStack(alignment: .leading, spacing: 28) {
+                        ForEach(thread.tasks) { task in
+                            VStack(alignment: .leading, spacing: 20) {
+                                request(task)
+                                HStack(alignment: .top, spacing: 10) {
+                                    BimoFace(size: 34)
+                                    VStack(alignment: .leading, spacing: 12) { answer(task) }
+                                }
+                                if let detail = client.details[task.id] { work(task, detail) }
+                            }
+                            .id(task.id)
+                        }
+                        ForEach(waiting) { sending($0) }
                     }
-                    if let detail { work(detail) }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .animation(.default, value: thread)
+                } else {
+                    ContentUnavailableView("This task is not on the Mac any more", systemImage: "questionmark.folder").padding(.top, 80)
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .animation(.default, value: task.status)
-            } else {
-                ContentUnavailableView("This task is not on the Mac any more", systemImage: "questionmark.folder").padding(.top, 80)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .onAppear { if let thread, thread.tasks.count > 1 { scroll.scrollTo(thread.last.id, anchor: .top) } }
+            .onChange(of: thread?.last.id) { _, last in withAnimation { scroll.scrollTo(last, anchor: .top) } }
+            .onChange(of: waiting.last?.id) { _, last in if let last { withAnimation { scroll.scrollTo(last, anchor: .bottom) } } }
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .safeAreaInset(edge: .bottom) { if let task { buttons(task) } }
-        .navigationTitle(task.map(title) ?? "Task").navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) { if let thread { bottom(thread) } }
+        .navigationTitle(thread.map { title($0.last) } ?? "Task").navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            client.watch(id)
             #if DEBUG
-            if ProcessInfo.processInfo.environment["BIMO_OPEN"] != nil { showWork = true }
+            if ProcessInfo.processInfo.environment["BIMO_OPEN"] != nil { opened = Set(thread?.tasks.map(\.id) ?? []) }
             #endif
         }
-        .onDisappear { client.watch(nil) }
-        .sensoryFeedback(.success, trigger: task?.status) { $0?.isFinished == false && $1 == .completed }
+        .onChange(of: thread?.tasks.map(\.id) ?? [], initial: true) { _, ids in client.watch(ids) }
+        .onDisappear { client.watch([]) }
+        .sensoryFeedback(.success, trigger: thread?.last.status) { $0?.isFinished == false && $1 == .completed }
         .confirmationDialog("Stop this task?", isPresented: $confirmStop, titleVisibility: .visible) {
-            Button("Stop Task", role: .destructive) { client.cancel(id) }
+            Button("Stop Task", role: .destructive) { if let thread { client.cancel(thread.last.id) } }
             Button("Keep Working", role: .cancel) {}
         } message: { Text("What Bimo has already done stays as it is.") }
         .confirmationDialog("Do this task again?", isPresented: $confirmAgain, titleVisibility: .visible) {
             Button("Do It Again") {
-                if let request = detail?.request { client.give(request) }
+                if let first = thread?.first, let request = client.details[first.id]?.request { client.give(request) }
                 dismiss()   // the new task is at the top of the list
             }
-        } message: { Text("Bimo starts a new task with the same request. This one stays in your list.") }
+        } message: { Text("Bimo starts a new task with your first request. This one stays in your list.") }
         .toolbar {
-            if task?.status.isFinished == true {
+            if let thread, thread.isFinished {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { confirmDelete = true } label: { Label("Delete Task", systemImage: "trash") }.disabled(!isConnected)
+                    Menu {
+                        Button("Copy Answer", systemImage: "doc.on.doc") { copy(thread.last) }
+                        Button("Do It Again…", systemImage: "arrow.clockwise") { confirmAgain = true }.disabled(client.details[thread.id] == nil)
+                        Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }.disabled(!isConnected)
+                    } label: { Label("More", systemImage: "ellipsis") }
                         .confirmationDialog("Delete this task?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                            Button("Delete Task", role: .destructive) { client.delete(id); dismiss() }
-                        } message: { Text("It is deleted on this iPhone and on your Mac, and can't be brought back. Files Bimo made stay on your Mac.") }
+                            Button("Delete Task", role: .destructive) { client.delete(thread); dismiss() }
+                        } message: { Text((thread.tasks.count > 1 ? "The whole conversation is" : "It is") + " deleted on this iPhone and on your Mac, and can't be brought back. Files Bimo made stay on your Mac.") }
                 }
             }
         }
         .toolbar(.hidden, for: .tabBar)
+    }
+
+    private func copy(_ task: RemoteTask) {
+        UIPasteboard.general.string = String(ResultText.formatted(client.details[task.id]?.result ?? task.line).characters)
+    }
+
+    private func sending(_ item: BimoClient.Waiting) -> some View {
+        VStack(alignment: .trailing, spacing: 5) {
+            Text(item.text).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 11)
+                .background(Look.blue.opacity(0.6), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            HStack {
+                Text(item.problem ?? (isConnected ? "Sending…" : "Sent when your Mac can be reached")).foregroundStyle(item.problem == nil ? Color.secondary : .red)
+                Button("Remove") { client.removeWaiting(item.id) }
+            }
+            .font(.caption)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 44).id(item.id)
     }
 
     private func title(_ task: RemoteTask) -> String {
@@ -86,18 +122,19 @@ struct TaskView: View {
 
     private func request(_ task: RemoteTask) -> some View {
         VStack(alignment: .trailing, spacing: 5) {
-            Text(detail?.request ?? task.title).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).foregroundStyle(.white)
+            Text(client.details[task.id]?.request ?? task.title).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).foregroundStyle(.white)
                 .padding(.horizontal, 16).padding(.vertical, 11)
                 .background(Look.blue.gradient, in: UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20, style: .continuous))
             Text(task.createdAt.formatted(.relative(presentation: .named))).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 44)
-        .accessibilityElement(children: .combine).accessibilityLabel("You asked: \(detail?.request ?? task.title)")
+        .accessibilityElement(children: .combine).accessibilityLabel("You asked: \(client.details[task.id]?.request ?? task.title)")
     }
 
     // MARK: Bimo
 
     @ViewBuilder private func answer(_ task: RemoteTask) -> some View {
+        let prompts = client.prompts.filter { $0.task == task.id }
         switch task.status {
         case .running: Bubble { working(task) }
         case .waitingForPermission:
@@ -115,7 +152,7 @@ struct TaskView: View {
     }
 
     @ViewBuilder private func working(_ task: RemoteTask) -> some View {
-        let plan = detail?.plan ?? [], done = plan.filter { $0.state == .done }.count
+        let plan = client.details[task.id]?.plan ?? [], done = plan.filter { $0.state == .done }.count
         HStack(spacing: 10) {
             ProgressView()
             Text("Working on it").font(.system(.headline, design: .rounded))
@@ -140,6 +177,7 @@ struct TaskView: View {
     }
 
     @ViewBuilder private func finished(_ task: RemoteTask) -> some View {
+        let detail = client.details[task.id]
         Bubble {
             HStack(spacing: 7) {
                 Image(systemName: mark(task.status))
@@ -179,15 +217,16 @@ struct TaskView: View {
 
     // MARK: Details, for the curious
 
-    @ViewBuilder private func work(_ detail: RemoteDetail) -> some View {
+    @ViewBuilder private func work(_ task: RemoteTask, _ detail: RemoteDetail) -> some View {
+        let showWork = opened.contains(task.id)
         // Bimo's own bookkeeping says nothing to people.
         let steps = detail.steps.filter { !["Plan the task", "Progress update", "Finish and report"].contains($0.text) }
         let report = detail.outputs.first(where: \.isReport)
         if !steps.isEmpty || report != nil {
             VStack(alignment: .leading, spacing: 0) {
-                Button { withAnimation { showWork.toggle() } } label: {
+                Button { withAnimation { if showWork { opened.remove(task.id) } else { opened.insert(task.id) } } } label: {
                     HStack {
-                        Label(task?.status.isFinished == false ? "What Bimo has done so far" : "What Bimo did", systemImage: "list.bullet").font(.subheadline.weight(.medium))
+                        Label(!task.status.isFinished ? "What Bimo has done so far" : "What Bimo did", systemImage: "list.bullet").font(.subheadline.weight(.medium))
                         Spacer()
                         if !steps.isEmpty { Text(steps.count == 1 ? "1 step" : "\(steps.count) steps").font(.subheadline).foregroundStyle(.secondary) }
                         Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary).rotationEffect(.degrees(showWork ? 180 : 0))
@@ -218,28 +257,24 @@ struct TaskView: View {
         }
     }
 
-    // MARK: Buttons
+    // MARK: Bottom
 
-    @ViewBuilder private func buttons(_ task: RemoteTask) -> some View {
-        HStack(spacing: 12) {
-            if task.status.isFinished {
-                button("Do It Again", "arrow.clockwise") { confirmAgain = true }.disabled(detail == nil)
-                button(copied ? "Copied" : "Copy Answer", copied ? "checkmark" : "doc.on.doc") {
-                    UIPasteboard.general.string = String(ResultText.formatted(detail?.result ?? task.line).characters)
-                    copied = true
-                    Task { try? await Task.sleep(for: .seconds(2)); copied = false }
-                }
-            } else {
+    @ViewBuilder private func bottom(_ thread: RemoteThread) -> some View {
+        let task = thread.last
+        if task.status.isFinished {
+            Composer(placeholder: "Reply to Bimo") { client.give($0, follows: task.id) }
+        } else {
+            HStack(spacing: 12) {
                 button("Stop", "stop.fill", role: .destructive) { confirmStop = true }.disabled(!isConnected)
                 if task.status.canResume {
-                    button("Continue", "play.fill", strong: true) { client.resume(id) }.disabled(!isConnected)
+                    button("Continue", "play.fill", strong: true) { client.resume(task.id) }.disabled(!isConnected)
                 } else {
-                    button("Pause", "pause.fill") { client.pause(id) }.disabled(!isConnected)
+                    button("Pause", "pause.fill") { client.pause(task.id) }.disabled(!isConnected)
                 }
             }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(.bar)
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(.bar)
     }
 
     @ViewBuilder private func button(_ title: String, _ symbol: String, role: ButtonRole? = nil, strong: Bool = false, _ action: @escaping () -> Void) -> some View {

@@ -22,6 +22,10 @@ struct BimoMobileApp: App {
                 #endif
             }
             .tint(Look.blue)
+            .onOpenURL { url in
+                // From a tapped alert: bimo://task/<id>
+                if url.host() == "task", let id = UUID(uuidString: url.lastPathComponent) { client.wanted = id }
+            }
         }
         .onChange(of: phase) { _, new in
             #if DEBUG
@@ -54,7 +58,7 @@ struct BimoMobileApp: App {
     private var root: some View {
         RootView(client: client)
         #if DEBUG
-            .task { await Examples.fetchIfRequested(client) }
+            .task { await Examples.fetchIfRequested(client); await Dictation.checkIfRequested() }
         #endif
     }
 }
@@ -76,11 +80,13 @@ struct RootView: View {
 
 struct MainView: View {
     let client: BimoClient
+    @State private var tab = 0
     var body: some View {
-        TabView {
-            Tab("Tasks", systemImage: "checklist") { HomeView(client: client) }.badge(client.prompts.count)
-            Tab("Files", systemImage: "folder") { FilesView(client: client) }
+        TabView(selection: $tab) {
+            Tab("Tasks", systemImage: "checklist", value: 0) { HomeView(client: client) }.badge(client.prompts.count)
+            Tab("Files", systemImage: "folder", value: 1) { FilesView(client: client) }
         }
+        .onChange(of: client.wanted) { _, wanted in if wanted != nil { tab = 0 } }
         // A locked iPhone would stop the download.
         .onChange(of: client.files.isLoading) { _, loading in UIApplication.shared.isIdleTimerDisabled = loading }
     }

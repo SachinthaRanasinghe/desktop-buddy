@@ -49,8 +49,9 @@ import Testing
         let box = try AgentSandbox(script: [build, { r in
             #expect(r.messages.last?.toolResults.first?.content.contains("No files changed") == true)
             return try finish(r)
-        }], coder: ClaudeCode(executable: try fake("cat >/dev/null; \(ok)")))
+        }, finish], coder: ClaudeCode(executable: try fake("cat >/dev/null; \(ok)")))
         let task = try await box.run("Build it")
+        #expect(task.status == .partial && task.report?.engineNotes.contains("No files were changed.") == true)
         #expect(!task.outputs.contains { $0.kind == .folder })
         let broken = ClaudeCode(executable: try fake("cat >/dev/null; echo 'please sign in' >&2; exit 1"))
         await #expect(throws: ToolError.failed("Claude Code stopped without a result (exit code 1). please sign in")) {
@@ -108,6 +109,15 @@ import Testing
         #expect(clean.exists("code/shop/made.txt"))
         let second = try await clean.run("Fix my shop again")
         #expect(second.steps.first?.error?.contains("not committed") == true)
+        // A reply goes on with Bimo's own changes, but not when somebody else has changed something since.
+        clean.provider.steps = [work("~/code/shop"), finish, work("~/code/shop"), finish, finish]
+        let third = try clean.engine.submit("Fix it a bit more", follows: first.id)
+        await clean.engine.waitUntilIdle()
+        #expect(clean.engine.task(third.id)?.steps.first?.state == .succeeded, "\(clean.engine.task(third.id)?.steps.first?.error ?? "")")
+        try clean.file("code/shop/mine.txt")
+        let fourth = try clean.engine.submit("And more", follows: third.id)
+        await clean.engine.waitUntilIdle()
+        #expect(clean.engine.task(fourth.id)?.steps.first?.error?.contains("not committed") == true)
     }
 
     /// Uses the real Claude Code and a little of the user's plan, so only on request: TEST_RUNNER_BUDDY_LIVE_CLAUDE=1.

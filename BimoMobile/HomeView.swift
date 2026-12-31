@@ -2,32 +2,32 @@ import SwiftUI
 
 struct HomeView: View {
     let client: BimoClient
-    @State private var draft = ""
     @State private var showMac = false
     @State private var confirmTasks = false
     @State private var confirmCopies = false
     /// Tasks still open when the user was asked: their results are not deleted unseen.
-    @State private var open: [UUID] = []
+    @State private var stillOpen: [UUID] = []
     @State private var copies: Int64 = 0
-    @FocusState private var typing: Bool
+    @State private var showAlerts = false
+    @State private var path: [UUID] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if case .offline(let why) = client.status { offline(why) }
                 ForEach(client.prompts) { prompt in
                     PromptCard(prompt: prompt, client: client).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
                 if !client.waiting.isEmpty { waiting }
-                if !client.activeTasks.isEmpty {
-                    Section("Now and next") { ForEach(client.activeTasks) { row($0) } }
+                if !client.activeThreads.isEmpty {
+                    Section("Now and next") { ForEach(client.activeThreads) { row($0) } }
                 }
-                if !client.finishedTasks.isEmpty {
+                if !client.finishedThreads.isEmpty {
                     Section {
-                        ForEach(client.finishedTasks) { task in
-                            row(task).swipeActions(allowsFullSwipe: false) {
+                        ForEach(client.finishedThreads) { thread in
+                            row(thread).swipeActions(allowsFullSwipe: false) {
                                 // Not the destructive role: the row goes when the Mac has deleted the task.
-                                Button { client.delete(task.id) } label: { Label("Delete", systemImage: "trash") }.tint(.red).disabled(!isConnected)
+                                Button { client.delete(thread) } label: { Label("Delete", systemImage: "trash") }.tint(.red).disabled(!isConnected)
                             }
                         }
                     } header: {
@@ -42,11 +42,11 @@ struct HomeView: View {
             .listStyle(.insetGrouped)
             .scrollDismissesKeyboard(.interactively)
             .overlay { if client.tasks.isEmpty, client.waiting.isEmpty, client.status == .connected { empty } }
-            .safeAreaInset(edge: .bottom) { composer }
+            .safeAreaInset(edge: .bottom) { Composer(placeholder: "Give Bimo a task") { client.give($0) } }
             .navigationTitle("Bimo")
             .navigationDestination(for: UUID.self) { TaskView(id: $0, client: client) }
             .confirmationDialog("Delete all finished tasks?", isPresented: $confirmTasks, titleVisibility: .visible) {
-                Button("Delete All", role: .destructive) { client.deleteFinished(keep: open) }
+                Button("Delete All", role: .destructive) { client.deleteFinished(keep: stillOpen) }
             } message: { Text("They are deleted on this iPhone and on your Mac, and can't be brought back. Files Bimo made stay on your Mac.") }
             .alert("Delete file copies?", isPresented: $confirmCopies) {
                 Button("Delete Copies", role: .destructive) { client.files.removeAll() }
@@ -55,23 +55,36 @@ struct HomeView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
-                        Button("Delete Finished Tasks…", systemImage: "trash", action: askTasks).disabled(!isConnected || client.finishedTasks.isEmpty)
+                        Button("Alerts…", systemImage: client.alertTopic == nil ? "bell.slash" : "bell") { showAlerts = true }
+                        Divider()
+                        Button("Delete Finished Tasks…", systemImage: "trash", action: askTasks).disabled(!isConnected || client.finishedThreads.isEmpty)
                         Button("Delete File Copies…", systemImage: "internaldrive", action: askCopies)
-                    } label: { Label("Free up space", systemImage: "ellipsis") }
+                    } label: { Label("More", systemImage: "ellipsis") }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showMac = true } label: { ConnectionBadge(client: client) }
                 }
             }
             .sheet(isPresented: $showMac) { MacView(client: client) }
+            .sheet(isPresented: $showAlerts) { AlertsView(client: client) }
+            .onChange(of: client.wanted, initial: true) { open(client.wanted) }
             .sensoryFeedback(.warning, trigger: client.prompts.count) { $1 > $0 }
         }
     }
 
     private var isConnected: Bool { client.status == .connected }
 
+    /// From a tapped alert.
+    private func open(_ task: UUID?) {
+        guard let task else { return }
+        client.wanted = nil
+        showMac = false
+        showAlerts = false
+        path = [client.thread(with: task)?.id ?? task]
+    }
+
     private func askTasks() {
-        open = client.activeTasks.map(\.id)
+        stillOpen = client.activeTasks.map(\.id)
         confirmTasks = true
     }
 
@@ -103,12 +116,14 @@ struct HomeView: View {
         }
     }
 
-    private func row(_ task: RemoteTask) -> some View {
-        NavigationLink(value: task.id) {
+    private func row(_ thread: RemoteThread) -> some View {
+        let task = thread.last
+        return NavigationLink(value: thread.id) {
             HStack(alignment: .top, spacing: 10) {
                 StatusIcon(status: task.status).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(task.title).fontWeight(.medium).lineLimit(2)
+                    Text(thread.first.title).fontWeight(.medium).lineLimit(2)
+                    if thread.tasks.count > 1 { Label(task.title, systemImage: "arrowshape.turn.up.left").font(.subheadline).lineLimit(1) }
                     Text(ResultText.formatted(task.line)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     Text((task.scheduled ? "Scheduled · " : "") + task.updatedAt.formatted(.relative(presentation: .named))).font(.caption).foregroundStyle(.tertiary)
                 }
@@ -122,24 +137,6 @@ struct HomeView: View {
             Label { Text("What should Bimo do?") } icon: { BimoFace(size: 72) }
         } description: { Text("Type a task below. Your Mac does the work and you see the result here.") }
     }
-
-    private var composer: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            TextField("Give Bimo a task", text: $draft, axis: .vertical).lineLimit(1...6).focused($typing).padding(.vertical, 9)
-            Button {
-                client.give(draft)
-                draft = ""
-                typing = false
-            } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 34)).foregroundStyle(Look.accent) }
-                .disabled(isEmpty).opacity(isEmpty ? 0.4 : 1).accessibilityLabel("Give to Bimo")
-        }
-        .padding(.leading, 18).padding(.trailing, 6).padding(.vertical, 4)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Look.accent.opacity(0.5)))
-        .padding(.horizontal, 14).padding(.bottom, 8)
-    }
-
-    private var isEmpty: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 struct ConnectionBadge: View {

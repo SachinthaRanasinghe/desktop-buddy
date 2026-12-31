@@ -23,7 +23,7 @@ enum Examples {
         })
     }
 
-    static var isChecking: Bool { ProcessInfo.processInfo.environment["BIMO_FETCH"] != nil }
+    static var isChecking: Bool { ["BIMO_FETCH", "BIMO_SPEECH"].contains { ProcessInfo.processInfo.environment[$0] != nil } }
 
     /// `BIMO_FETCH=/path` fetches a file from the paired Mac several times and prints how it went, to check a real network.
     static func fetchIfRequested(_ client: BimoClient) async {
@@ -61,6 +61,8 @@ enum Examples {
         case "result": NavigationStack { TaskView(id: finished, client: client(.connected)) }
         case "working": NavigationStack { TaskView(id: running, client: client(.connected)) }
         case "picture": NavigationStack { TaskView(id: photo, client: client(.connected)) }
+        case "reply": NavigationStack { TaskView(id: finished, client: client(.connected)) }
+        case "alerts": AlertsView(client: client(.connected))
         case "partly": NavigationStack { TaskView(id: partly, client: client(.connected)) }
         case "paused": NavigationStack { TaskView(id: paused, client: client(.connected)) }
         case "offline": HomeView(client: client(.offline("Can't reach MacBook Air. It may be asleep, offline, or Bimo may not be running.")))
@@ -73,6 +75,9 @@ enum Examples {
     private static var example: String { ProcessInfo.processInfo.environment["BIMO_EXAMPLE"] ?? "" }
     private static let folder = RemoteFolder(name: "Downloads", place: "~/Downloads", items: [("Invoices", 0), ("IMG_1611.heic", 2_400_000), ("Contract.pdf", 380_000), ("Holiday video.mov", 1_250_000_000), ("Budget 2027.xlsx", 48_000), ("notes.txt", 900), ("site.zip", 8_000_000)].enumerated().map {
         RemoteFile(path: "/x/\($1.0)", name: $1.0, isFolder: $1.1 == 0, size: $1.1, modified: .now.addingTimeInterval(-Double($0) * 90_000)) })
+    private static let answered = UUID()
+    private static let reply = RemoteTask(id: answered, title: "Now add the total and sort them by date", status: .completed, line: "I added a total of $4,310.50 and sorted the invoices by date.",
+                                          createdAt: .now.addingTimeInterval(-900), updatedAt: .now.addingTimeInterval(-880), scheduled: false, follows: finished)
     private static let working = UUID(), finished = UUID(), running = UUID(), photo = UUID(), partly = UUID(), paused = UUID()
 
     private static var made: BimoClient?
@@ -99,7 +104,9 @@ enum Examples {
             task(running, "Research electric bikes", .running, "Open https://example.com/reviews/best-electric-bikes…", 70),
             task(photo, "Find the QR code", .completed, "Here is the QR code from your Downloads folder.", 400),
             task(paused, "Sort my photos by year", .paused, "Paused by you.", 900),
-        ]), removed: []), details: [
+        ]) + (["home", "reply"].contains(example) ? [reply] : []), removed: []), details: [
+            RemoteDetail(id: answered, request: "Now add the total and sort them by date", understanding: nil, plan: [], steps: [.init(id: UUID(), text: "Create XLSX “Invoices with total”", state: .done)], stepCount: 1,
+                result: "I added a **total of $4,310.50** and sorted the invoices by date.", warnings: [], nextSteps: [], outputs: [.init(id: UUID(), name: "Invoices with total.xlsx", place: "~/Documents/Bimo/Tasks/Invoices", symbol: "tablecells", verified: true, path: "/x/Invoices2.xlsx", isFolder: false, size: 49_100)], duration: "18s"),
             RemoteDetail(id: working, request: "Clean up my desktop and organize my files.", understanding: nil, plan: [
                 .init(id: UUID(), text: "Look at what is on the Desktop", state: .done), .init(id: UUID(), text: "Move files into folders", state: .active), .init(id: UUID(), text: "Check and report", state: .waiting)],
                 steps: [.init(id: UUID(), text: "List ~/Desktop", note: "14 items", state: .done)], stepCount: 1, result: nil, warnings: [], nextSteps: [], outputs: [], duration: nil),
@@ -118,7 +125,7 @@ enum Examples {
                 .init(id: UUID(), text: "Search ~/Downloads for .pdf files", state: .done), .init(id: UUID(), text: "Move 6 items", note: "6/6 moves confirmed on disk", state: .done)], stepCount: 2,
                 result: "Found **6 PDF invoices** in Downloads, moved them into a new Invoices folder and listed them with their dates in Invoices.xlsx. Two other PDFs were not invoices and were left in place.",
                 warnings: [], nextSteps: [], outputs: [.init(id: UUID(), name: "Invoices.xlsx", place: "~/Documents/Bimo/Tasks/Invoices", symbol: "tablecells", verified: true, path: "/x/Invoices.xlsx", isFolder: false, size: 48_200)], duration: "42s"),
-        ], status: status)
+        ], status: status, alertTopic: "bimo-example-channel")
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data("https://example.com/just-a-sample".utf8)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("sample.png")

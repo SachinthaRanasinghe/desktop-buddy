@@ -72,6 +72,23 @@ final class AgentEngine {
     // MARK: Queries
 
     func task(_ id: UUID) -> AgentTask? { tasks.first { $0.id == id } }
+    /// The tasks before this one that it is a reply to, oldest first.
+    func earlier(than task: AgentTask) -> [AgentTask] {
+        var found: [AgentTask] = [], next = task.follows
+        while let id = next, let before = self.task(id), !found.contains(where: { $0.id == id }) {
+            found.insert(before, at: 0)
+            next = before.follows
+        }
+        return found
+    }
+
+    /// A task with everything it replies to and every reply to it, oldest first.
+    private func conversation(with id: UUID) -> [AgentTask] {
+        guard let task = task(id) else { return [] }
+        let first = earlier(than: task).first?.id ?? id
+        return tasks.filter { $0.id == first || earlier(than: $0).first?.id == first }.sorted { $0.createdAt < $1.createdAt }
+    }
+
     var activeAndQueued: [AgentTask] { tasks.filter { !$0.status.isFinished } }
     var history: [AgentTask] { tasks.filter(\.status.isFinished).reversed() }
     var isBusy: Bool { runningID != nil }
@@ -80,7 +97,7 @@ final class AgentEngine {
 
     /// Adds a task to the queue and starts it when nothing else is running.
     @discardableResult
-    func submit(_ request: String, routineID: UUID? = nil, scheduleNote: String? = nil, now: Date = .now) throws -> AgentTask {
+    func submit(_ request: String, routineID: UUID? = nil, scheduleNote: String? = nil, follows: UUID? = nil, now: Date = .now) throws -> AgentTask {
         let trimmed = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw ToolError.invalidInput("The request is empty.") }
         let title = AgentTask.makeTitle(from: trimmed)
@@ -89,6 +106,8 @@ final class AgentEngine {
                              outputFolder: folder.path, budget: currentBudget())
         task.routineID = routineID
         task.scheduleNote = scheduleNote
+        // A reply belongs to the end of the conversation, also when two were sent quickly.
+        task.follows = follows.flatMap { conversation(with: $0).last?.id }
         tasks.append(task)
         store.save(task)
         log.add(.task, "New task: \(title)", task: task.id)
@@ -199,7 +218,9 @@ final class AgentEngine {
 
     /// Clears the history. `keep` holds tasks that were still open when the user was asked, so no result disappears unseen.
     func removeFinished(keep: Set<UUID> = []) {
-        let old = history.filter { !keep.contains($0.id) }
+        // A reply that is not finished still needs what it replies to.
+        let needed = Set(activeAndQueued.flatMap { earlier(than: $0).map(\.id) })
+        let old = history.filter { !keep.contains($0.id) && !needed.contains($0.id) }
         guard !old.isEmpty else { return }
         for task in old { remove(task.id) }
         log.add(.system, "\(old.count) finished task(s) deleted from the history")
@@ -290,7 +311,8 @@ final class AgentEngine {
                 .map { "\(paths.display(URL(fileURLWithPath: $0.scope))) (\($0.category.title.lowercased()))" }
             let memories = memory.recall(task.request, limit: 5)
             conversation = [.user(AgentPrompts.firstMessage(for: task, workspace: workspace, paths: paths,
-                                                            grantedFolders: granted, memories: memories))]
+                                                            grantedFolders: granted, memories: memories, earlier: earlier(than: task),
+                                                            claude: TaskCheck.wantsClaude(task.request) ? coder?.allowed == true && coder?.executable != nil : nil))]
         } else if resuming {
             repair(&conversation, taskID: id, reason: resumeReason)
         }
@@ -299,6 +321,7 @@ final class AgentEngine {
         let small = (provider.contextLimit ?? .max) <= 32_768
         let offered = offeredTools(for: task.request, small: small)
         var nudges = 0
+        var objected = false
         var repeatsSkipped = 0
         var limit = provider.contextLimit
         var shortened = 0
@@ -381,8 +404,18 @@ final class AgentEngine {
                         continue
                     }
                     let (result, control) = try await execute(call, taskID: id)
+                    if case .finish(let c) = control {
+                        // Once: the AI may have forgotten something, or be claiming what it did not do.
+                        if c.outcome == .completed, !objected, let task = self.task(id),
+                           case let missing = TaskCheck.missing(task, previewed: coder?.previewed[id] ?? []), !missing.isEmpty {
+                            objected = true
+                            log.add(.step, "Not accepted as completed: \(missing.joined(separator: " "))", task: id)
+                            results.append(AIToolResult(toolCallID: call.id, content: AgentPrompts.notDone(missing), isError: true))
+                            continue
+                        }
+                        claim = c
+                    }
                     results.append(result)
-                    if case .finish(let c) = control { claim = c }
                 }
                 conversation.append(AIMessage(role: .user, toolResults: results))
                 store.saveConversation(conversation, for: id)
@@ -502,7 +535,7 @@ final class AgentEngine {
         }
         guard let task = task(taskID) else { throw CancellationError() }
         let input = ToolInput(raw: call.input.coerced(to: tool.schema))
-        var context = ToolContext(taskID: taskID, outputFolder: URL(fileURLWithPath: task.outputFolder), paths: paths,
+        var context = ToolContext(taskID: taskID, earlierProjects: Set(earlier(than: task).flatMap(\.modifiedPaths)), outputFolder: URL(fileURLWithPath: task.outputFolder), paths: paths,
                                   workspace: workspace, memory: memory, browser: browser, apps: apps, coder: coder,
                                   compactPages: (currentContextLimit ?? .max) <= 32_768,
                                   visitedPages: task.visitedSites ?? [])
@@ -745,9 +778,14 @@ final class AgentEngine {
             outcome = .partial
             engineNotes.append("Marked as partly done because not every output passed its check.")
         }
-        if outcome == .completed, let step = Self.unresolvedFailure(in: task.steps) {
+        if outcome == .completed, let step = TaskCheck.unresolvedFailure(in: task.steps) {
             outcome = .partial
             engineNotes.append("Marked as partly done: “\(step.summary)” failed and nothing after it made up for that, whatever the summary says.")
+        }
+        let lacking = TaskCheck.missing(task, previewed: coder?.previewed[id] ?? [])
+        if !lacking.isEmpty {
+            if claim.outcome == .completed { outcome = task.modifiedPaths.isEmpty && TaskCheck.wantsClaude(task.request) ? .failed : .partial }
+            engineNotes += lacking
         }
         let failed = task.steps.filter { $0.state == .failed || $0.state == .denied }
         if outcome == .completed && failed.contains(where: { $0.mutating }) {
@@ -785,24 +823,11 @@ final class AgentEngine {
         writeReport(id)
         if let t = self.task(id) {
             memory.remember(kind: .taskResult, title: t.title,
-                            body: "\(outcome.title). \(claim.summary)\nOutputs: " + t.outputs.map { paths.display(URL(fileURLWithPath: $0.path)) }.joined(separator: ", "),
+                            body: "\(outcome.title). " + (lacking.isEmpty ? "" : "Bimo's own check: \(lacking.joined(separator: " ")) The AI's account, which may be wrong: ") + "\(claim.summary)\nOutputs: " + t.outputs.map { paths.display(URL(fileURLWithPath: $0.path)) }.joined(separator: ", "),
                             key: "task:\(id.uuidString)", taskID: id, updateIfExists: true)
             log.add(.task, "Finished: \(outcome.title)", task: id)
             onEvent?(.finished(t))
         }
-    }
-
-    /// A change that failed, with no later change of the same kind (in apps, on the web, in projects, with files) that worked.
-    /// Small models sometimes report such a step as done. Things the user did not allow are a decision, not a failure.
-    static func unresolvedFailure(in steps: [TaskStep]) -> TaskStep? {
-        func family(_ tool: String) -> Int {
-            ToolRegistry.appToolNames.contains(tool) ? 1 : ToolRegistry.browserToolNames.contains(tool) ? 2 : ToolRegistry.codingToolNames.contains(tool) ? 3 : 4
-        }
-        for (index, step) in steps.enumerated() where step.mutating && step.state == .failed {
-            let fixed = steps[(index + 1)...].contains { $0.mutating && ($0.state == .succeeded || $0.state == .alreadyDone) && family($0.tool) == family(step.tool) }
-            if !fixed { return step }
-        }
-        return nil
     }
 
     private func appsUsed(_ steps: [TaskStep], _ task: AgentTask) -> [String] {

@@ -175,7 +175,11 @@ Bimo's AI gives the work to Claude Code, runs the result, looks at it, and sends
 
 **Honest results.** If the last command failed, or a page last opened with errors, the task cannot count as completed. Changed code goes back to "not run or tested".
 
-## iPhone app (remote, phases 1 and 2)
+## Checks against false success
+
+The AI's "completed" is compared with the journal (`TaskCheck`). It is refused once, with the reasons, when the user asked for Claude and `build_software` did not run, when a change was asked for in a project and no file changed, or when a push was asked for and none worked. If the AI still says "completed", the task ends as partly done or failed, and the reasons are shown and remembered. A failed commit or push is made up for only by one that works, not by a command that just looks (`git status`).
+
+## iPhone app (remote, phases 1 to 3)
 
 `BimoMobile/` is an iPhone app that gives tasks to this Mac, follows them and answers questions. It has no AI and runs nothing itself. Off by default: Settings, iPhone.
 
@@ -193,6 +197,9 @@ BimoMobile (BimoClient) ⇄ RemoteLink (TLS) ⇄ RemoteHost → AgentEngine + Pe
 - **Tasks given offline** wait on the iPhone and are sent when the app is open and the Mac answers. Each has an id, so one sent twice starts one task.
 - **Sleep.** While the app is open the Mac does not idle-sleep. A sleeping Mac cannot be reached.
 - **Files** (`RemoteFiles`, `FileFetcher`). The iPhone browses the home folder and fetches files, read only. The same path rules as for Bimo apply after links are followed (no credentials, no `~/Library`), and hidden items are left out. Each file comes over its own connection, continues after a break if it has not changed, and is not sent again if it is already there. Copies on the iPhone are deleted after 3 days. Every fetch is in the activity log. Settings, iPhone has a switch for it.
+- **Replies.** A task can be a reply to an earlier one (`AgentTask.follows`). The AI then gets the earlier requests, answers, Bimo's own notes and file paths, not the old conversation. The iPhone shows such tasks as one conversation. A reply may go on in a project with changes that are not committed only if they are exactly the ones Bimo left.
+- **Voice** (`Dictation`). Speech becomes text in the message field, on the iPhone where iOS can do that, otherwise by Apple. Nothing is sent before a tap on Send.
+- **Alerts** (`PhoneAlerts`). A free Apple account has no push messages, so the Mac posts to a random topic on ntfy.sh while the iPhone app is closed. Off by default. The messages never say what a task is about.
 - **Deleting history.** Finished tasks can be deleted one by one or all at once, on the iPhone and in the task window. This removes the task's folder in Bimo's support folder; files it made stay, and so does the activity log. Tasks that are not finished are refused, and one that finishes while the user is being asked is kept. Copies of Mac files on the iPhone are deleted separately (or by themselves after 3 days).
 - **Results.** `finish_task` lists files the user asked to get in `outputs`; the iPhone shows pictures in the result and opens the others on a tap.
 - **Not yet:** follow-up messages, voice, notifications, pushing to GitHub.

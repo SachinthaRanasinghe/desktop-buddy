@@ -14,6 +14,7 @@ final class AgentController {
     /// Operates other apps, once macOS allows it.
     private(set) var apps: AppControlService?
     private(set) var coder: ClaudeCode?
+    private(set) var alerts: PhoneAlerts?
     /// Scheduled tasks, watches and summaries.
     private(set) var scheduler: Scheduler?
     /// The way in for paired iPhones; closed unless turned on in Settings.
@@ -95,6 +96,13 @@ final class AgentController {
             remote.allowsFiles = { [weak self] in self?.settings.remoteFiles ?? false }
             remote.onPaired = { [weak self] name in self?.coordinator?.sayAgentLine("Hello, \(name)! You can reach me from there now.", important: true) }
             self.remote = remote
+            let alerts = PhoneAlerts(topic: { [weak self] in self?.settings.alertTopic }, isAppOpen: { [weak remote] in remote?.connected.isEmpty == false },
+                                     isWaiting: { [weak engine] id in engine?.gate.pending.contains { $0.id == id } == true },
+                                     log: { [weak engine] in engine?.log.add(.error, $0) })
+            self.alerts = alerts
+            remote.alertTopic = { [weak self] in self?.settings.alertTopic }
+            remote.setAlerts = { [weak self] in self?.setPhoneAlerts($0) }
+            remote.testAlert = { await alerts.test() }
             Notifier.shared.onOpen = { [weak self] in self?.showWindow() }
             engine.log.add(.system, "Agent mode turned on")
             let interrupted = engine.tasks.filter { $0.status == .interrupted }.count
@@ -202,6 +210,14 @@ final class AgentController {
         if settings.remoteEnabled { remote?.start() } else { remote?.stop() }
     }
 
+    /// A new topic each time, so turning alerts off and on locks out anyone who knew the old one.
+    func setPhoneAlerts(_ on: Bool) {
+        guard on != (settings.alertTopic != nil) else { return }
+        settings.alertTopic = on ? PhoneAlerts.newTopic() : nil
+        engine?.log.add(.system, "Alerts on the iPhone turned \(on ? "on" : "off")")
+        remote?.sendAlertTopic()
+    }
+
     func appSettingsChanged() { apps?.allowed = settings.appsEnabled }
 
     /// Opens Bimo's browser in a window so the user can sign in to sites themselves.
@@ -281,6 +297,7 @@ final class AgentController {
 
     private func handle(_ event: AgentEvent) {
         quick?.handle(event)
+        alerts?.handle(event)
         guard let coordinator else { return }
         switch event {
         case .started(let task):

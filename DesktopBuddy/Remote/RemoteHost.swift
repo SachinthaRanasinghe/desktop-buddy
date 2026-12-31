@@ -14,10 +14,10 @@ final class RemoteHost {
         var device: UUID?
         var name = "iPhone"
         var newKey: Data?
-        var watching: UUID?
+        var watching: [UUID] = []
         var sentTasks: [UUID: RemoteTask]?
         var sentState: RemoteState?
-        var sentDetail: RemoteDetail?
+        var sentDetails: [UUID: RemoteDetail] = [:]
         init(_ link: RemoteLink) { self.link = link }
     }
 
@@ -31,6 +31,11 @@ final class RemoteHost {
 
     /// Whether iPhones may browse and fetch files.
     @ObservationIgnored var allowsFiles: () -> Bool = { true }
+
+    /// Alerts through ntfy while the app is closed.
+    @ObservationIgnored var alertTopic: () -> String? = { nil }
+    @ObservationIgnored var setAlerts: (Bool) -> Void = { _ in }
+    @ObservationIgnored var testAlert: () async -> String? = { nil }
 
     @ObservationIgnored private let engine: AgentEngine
     @ObservationIgnored private let macName: String
@@ -224,7 +229,7 @@ final class RemoteHost {
         switch request.action {
         case .hello: problem = "Already connected."
         case .keySaved: problem = finishPairing(client, device: device)
-        case .submit(let id, let text): (task, problem) = submit(id, text, device: device)
+        case .submit(let id, let text, let follows): (task, problem) = submit(id, text, follows, device: device)
         case .answer(let prompt, let answer): problem = self.answer(prompt, answer, device: device)
         case .cancel(let id): problem = change(id, "cancelled", device, allowed: { !$0.isFinished }) { engine.cancel(id) }
         case .pause(let id): problem = change(id, "paused", device, allowed: { $0.isActive || $0 == .queued }) { engine.pause(id) }
@@ -233,9 +238,16 @@ final class RemoteHost {
         case .deleteFinished(let keep):
             engine.log.add(.task, "History cleared on \(name(device))")
             engine.removeFinished(keep: Set(keep))
-        case .watch(let id):
-            client.watching = id
-            client.sentDetail = nil
+        case .watch(let ids):
+            client.watching = Array(ids.prefix(50))
+            client.sentDetails = [:]
+        case .setAlerts(let on):
+            setAlerts(on)
+            client.link.send(RemoteEvent.alerts(topic: alertTopic()))
+        case .testAlert:
+            let id = request.id
+            Task { client.link.send(RemoteEvent.reply(id: id, task: nil, problem: await testAlert())) }
+            return
         case .list(let path):
             list(path, request.id, client)
             return
@@ -288,16 +300,22 @@ final class RemoteHost {
     private func welcomeDone(_ client: Client) {
         client.sentTasks = [:]
         connectionsChanged()
+        client.link.send(RemoteEvent.alerts(topic: alertTopic()))
         push()
     }
 
     // MARK: Requests
 
-    private func submit(_ id: UUID, _ text: String, device: UUID) -> (UUID?, String?) {
+    func sendAlertTopic() {
+        for client in clients.values where client.sentTasks != nil { client.link.send(RemoteEvent.alerts(topic: alertTopic())) }
+    }
+
+    private func submit(_ id: UUID, _ text: String, _ follows: UUID?, device: UUID) -> (UUID?, String?) {
         if let task = devices.task(for: id) { return (task, nil) }
         guard text.count <= 20_000 else { return (nil, "The task is too long.") }
         do {
-            let task = try engine.submit(text)
+            if let follows, engine.task(follows) == nil { return (nil, "The task you replied to is not on the Mac any more. Send this as a new task.") }
+            let task = try engine.submit(text, follows: follows)
             devices.remember(id, task: task.id)
             engine.log.add(.task, "Sent from \(name(device))", task: task.id)
             return (task.id, nil)
@@ -401,11 +419,13 @@ final class RemoteHost {
                 client.sentState = state
                 client.sentTasks = new
             }
-            if let id = client.watching, let task = engine.task(id) {
+            for id in client.watching {
+                // A finished task stays as it was sent; looking at its files again and again would slow down long conversations.
+                guard let task = engine.task(id), client.sentDetails[id]?.result == nil else { continue }
                 let detail = RemoteView.detail(task, paths: engine.paths)
-                if detail != client.sentDetail {
+                if detail != client.sentDetails[id] {
                     client.link.send(RemoteEvent.detail(detail))
-                    client.sentDetail = detail
+                    client.sentDetails[id] = detail
                 }
             }
         }

@@ -126,6 +126,8 @@ struct AgentTask: Codable, Identifiable, Equatable, Sendable {
     /// The routine that started this task, and what the AI is told about it (Phase 5).
     var routineID: UUID?
     var scheduleNote: String?
+    /// The task this one is a reply to (iPhone phase 3).
+    var follows: UUID?
     /// Paused because no AI provider was ready, not by the user.
     var couldNotStart: Bool?
     /// After a connection problem: when Bimo tries again by itself, and how often it has since the last answer.

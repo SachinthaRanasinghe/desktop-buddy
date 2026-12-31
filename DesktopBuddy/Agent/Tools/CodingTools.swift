@@ -75,6 +75,8 @@ struct BuildSoftwareTool: AgentTool {
     private func checkCanUndo(_ folder: URL, _ context: ToolContext) async throws {
         let coder = try coder(context)
         guard !isOwnProject(folder, context), !coder.hasOpened(folder, task: context.taskID) else { return }
+        // The changes that are not committed are from the tasks this one replies to, and from nobody else.
+        if context.earlierProjects.contains(folder.path), coder.isAsLeft(folder) { return }
         // Sandboxed too: a project's Git settings can name programs to run.
         let status = try await coder.runner.run("git -c core.fsmonitor=false status --porcelain", in: folder)
         guard status.succeeded else { throw ToolError.failed("Git could not check \(context.display(folder)): \(status.output.suffix(300))") }
@@ -98,6 +100,7 @@ struct BuildSoftwareTool: AgentTool {
         let run = try await coder.run(instructions, in: folder,
                                       continuing: input.bool("continue_previous", default: false) && before.count > 0, activity: context.activity)
         let after = ProjectSnapshot(folder), (added, changed, removed) = after.changes(since: before)
+        coder.leave(folder, after)
         let total = added.count + changed.count + removed.count
         func list(_ title: String, _ files: [String]) -> String {
             files.isEmpty ? "" : "\(title): \(files.prefix(40).joined(separator: ", "))\(files.count > 40 ? " and \(files.count - 40) more" : "")\n"
@@ -115,8 +118,8 @@ struct BuildSoftwareTool: AgentTool {
                 outputs.append(TaskOutput(path: page, kind: .forFile(URL(fileURLWithPath: page)), verified: true, verification: "Changed since it was last opened; not looked at again", createdAt: .now))
             }
         }
-        if run.isError { return ToolResult(forModel: "Claude Code reported a problem.\n" + facts + told + refused, isError: true, outputs: outputs, verification: note, apps: ["Claude Code"]) }
-        return ToolResult(forModel: facts + told + refused, outputs: outputs, verification: total > 0 ? note : "No files changed", apps: ["Claude Code"])
+        if run.isError { return ToolResult(forModel: "Claude Code reported a problem.\n" + facts + told + refused, isError: true, outputs: outputs, modifiedPaths: total > 0 ? [folder.path] : [], verification: note, apps: ["Claude Code"]) }
+        return ToolResult(forModel: facts + told + refused, outputs: outputs, modifiedPaths: total > 0 ? [folder.path] : [], verification: total > 0 ? note : "No files changed", apps: ["Claude Code"])
     }
 }
 
@@ -154,7 +157,8 @@ struct RunProjectTool: AgentTool {
         // Never let project code steer Bimo's browser, where the user may be signed in.
         let run = try await coder.runner.run(command, in: folder, network: network, blockedPorts: context.browser?.launcher.savedPort.map { [$0] } ?? [],
                                              activity: context.activity)
-        let (added, changed, removed) = ProjectSnapshot(folder).changes(since: before)
+        let after = ProjectSnapshot(folder), (added, changed, removed) = after.changes(since: before)
+        if coder.isLeft(folder, before) { coder.leave(folder, after) }
         let time = run.seconds.formatted(.number.precision(.fractionLength(1)))
         let ended = switch run.end {
         case .exited(let code): "exit code \(code), \(time) s"
@@ -174,7 +178,9 @@ struct RunProjectTool: AgentTool {
         }
         let note = "“\(command)”: \(ended)"
         return ToolResult(forModel: text, isError: !run.succeeded,
-                          outputs: [TaskOutput(path: folder.path, kind: .folder, verified: run.succeeded, verification: note, createdAt: .now)],
+                          // Looking around makes nothing, and says nothing about whether the project works.
+                          outputs: TaskCheck.onlyLooks(command) ? [] : [TaskOutput(path: folder.path, kind: .folder, verified: run.succeeded, verification: note, createdAt: .now)],
+                          modifiedPaths: added.isEmpty && changed.isEmpty && removed.isEmpty ? [] : [folder.path],
                           verification: note, apps: ["Terminal command (sandboxed)"])
     }
 }

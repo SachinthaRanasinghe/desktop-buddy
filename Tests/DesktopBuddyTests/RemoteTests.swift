@@ -92,7 +92,7 @@ private final class RemotePair {
         #expect(pair.phone.waiting.isEmpty)
         let task = try #require(pair.phone.tasks.first)
         #expect(task.title == "List my downloads" && task.status == .waitingForPermission)
-        pair.phone.watch(task.id)
+        pair.phone.watch([task.id])
         #expect(await waitFor { pair.phone.details[task.id]?.plan.count == 2 })
         let prompt = try #require(pair.phone.prompts.first)
         #expect(prompt.items.first?.place == "~/Downloads" && !prompt.risky)
@@ -158,6 +158,84 @@ private final class RemotePair {
         pair.restartPhone()
         #expect(await waitFor { pair.phone.status == .connected })
         #expect(pair.phone.tasks.map(\.id) == [open])
+    }
+
+    @Test func repliesGoOnWithTheEarlierWork() async throws {
+        let pair = try RemotePair(script: [
+            ScriptedProvider.call("create_document", ["path": "Bikes.md", "format": "md", "title": "Bikes", "blocks": [["type": "paragraph", "text": "Long text"]]]),
+            ScriptedProvider.call("finish_task", ["outcome": "completed", "summary": "I compared five bikes.", "outputs": ["Bikes.md"]]),
+            { r in
+                let text = try #require(r.messages.first?.text)
+                #expect(text.contains("This is a reply in a conversation") && text.contains("User: Compare bikes") && text.contains("You (completed): I compared five bikes."))
+                #expect(text.contains("Now make it shorter") && text.contains("Bikes.md\n") && !text.contains("Report.md"))
+                return try finish(r)
+            },
+            { r in
+                let text = try #require(r.messages.first?.text)
+                let first = try #require(text.range(of: "User: Compare bikes")), second = try #require(text.range(of: "User: Now make it shorter"))
+                #expect(first.lowerBound < second.lowerBound)
+                return try finish(r)
+            },
+            { r in
+                #expect(r.messages.first?.text?.contains("This is a reply") == false)
+                return try finish(r)
+            },
+        ]); defer { pair.end() }
+        #expect(await pair.pair())
+        pair.phone.give("Compare bikes")
+        #expect(await waitFor { pair.phone.tasks.first?.status == .completed })
+        let first = pair.phone.tasks[0].id
+        pair.phone.give("Now make it shorter", follows: first)
+        #expect(await waitFor { pair.phone.tasks.count == 2 && pair.phone.tasks.allSatisfy { $0.status == .completed } })
+        // Also a reply to the first task belongs to the end of the conversation.
+        pair.phone.give("And in blue", follows: first)
+        #expect(await waitFor { pair.phone.tasks.count == 3 && pair.phone.tasks.allSatisfy { $0.status == .completed } })
+        pair.phone.give("Something else")
+        #expect(await waitFor { pair.phone.tasks.count == 4 && pair.phone.tasks.allSatisfy { $0.status == .completed } })
+        #expect(pair.phone.threads.map { $0.tasks.map(\.title) } == [["Something else"], ["Compare bikes", "Now make it shorter", "And in blue"]])
+        // All parts are sent to the open screen.
+        let thread = try #require(pair.phone.thread(with: first))
+        pair.phone.watch(thread.tasks.map(\.id))
+        #expect(await waitFor { thread.tasks.allSatisfy { pair.phone.details[$0.id]?.result != nil } })
+        // Deleting it deletes all of it.
+        pair.phone.delete(thread)
+        #expect(await waitFor { pair.phone.tasks.map(\.title) == ["Something else"] })
+        #expect(pair.phone.problem == nil)
+        pair.phone.give("Shorter still", follows: first)
+        #expect(await waitFor { pair.phone.waiting.first?.problem?.contains("not on the Mac any more") == true })
+    }
+
+    @Test func clearingTheHistoryKeepsWhatAnOpenReplyNeeds() async throws {
+        let box = try AgentSandbox(script: [finish, finish, ScriptedProvider.call("list_folder", ["path": "~/Downloads"]), finish], autoAnswer: false)
+        try box.file("Downloads/a.txt")
+        let one = try await box.run("One"), other = try await box.run("Other")
+        let reply = try box.engine.submit("Go on", follows: one.id)
+        #expect(await waitFor { !box.engine.gate.pending.isEmpty })
+        box.engine.removeFinished()
+        #expect(Set(box.engine.tasks.map(\.id)) == [one.id, reply.id] && box.engine.task(other.id) == nil)
+        box.engine.cancel(reply.id)
+        await box.engine.waitUntilIdle()
+        box.engine.removeFinished()
+        #expect(box.engine.tasks.isEmpty)
+    }
+
+    @Test func alertsAreSetUpFromThePhone() async throws {
+        let pair = try RemotePair(); defer { pair.end() }
+        var topic: String?, tests = 0
+        pair.host.alertTopic = { topic }
+        pair.host.setAlerts = { topic = $0 ? "bimo-x" : nil }
+        pair.host.testAlert = { tests += 1; return tests == 1 ? nil : "No internet." }
+        #expect(await pair.pair())
+        #expect(pair.phone.alertTopic == nil)
+        pair.phone.setAlerts(true)
+        #expect(await waitFor { pair.phone.alertTopic == "bimo-x" })
+        #expect(await pair.phone.testAlert())
+        #expect(await !pair.phone.testAlert())
+        #expect(pair.phone.problem == "No internet.")
+        pair.restartPhone()
+        #expect(await waitFor { pair.phone.alertTopic == "bimo-x" })
+        pair.phone.setAlerts(false)
+        #expect(await waitFor { pair.phone.alertTopic == nil })
     }
 
     @Test func deletesTheCopiesOnThePhoneOnly() async throws {
@@ -241,7 +319,7 @@ private final class RemotePair {
         // Skips the hello.
         let rude = connect()
         #expect(await waitFor { !rude.1().isEmpty })
-        rude.0.send(RemoteRequest(id: 1, action: .submit(id: UUID(), text: "Do it")))
+        rude.0.send(RemoteRequest(id: 1, action: .submit(id: UUID(), text: "Do it", follows: nil)))
         #expect(await waitFor { rude.2() != nil })
         // Wrong proof, for instance one recorded earlier.
         let replay = connect()
@@ -453,7 +531,7 @@ private final class RemotePair {
         pair.phone.give("Find the QR code and give it to me")
         #expect(await waitFor { pair.phone.tasks.first?.status == .completed })
         let id = pair.phone.tasks[0].id
-        pair.phone.watch(id)
+        pair.phone.watch([id])
         #expect(await waitFor { pair.phone.details[id]?.result != nil })
         let file = try #require(pair.phone.details[id]?.outputs.first { $0.name == "IMG_1.heic" })
         #expect(file.size == 7 && !file.isFolder)

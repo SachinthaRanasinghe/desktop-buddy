@@ -11,7 +11,7 @@ enum RemoteView {
         case .paused, .interrupted: task.statusDetail ?? task.status.title
         }
         return RemoteTask(id: task.id, title: task.title, status: task.status, line: String(line.prefix(200)),
-                          createdAt: task.createdAt, updatedAt: task.updatedAt, scheduled: task.routineID != nil)
+                          createdAt: task.createdAt, updatedAt: task.updatedAt, scheduled: task.routineID != nil, follows: task.follows)
     }
 
     static func prompt(_ prompt: PermissionPrompt, paths: PathPolicy) -> RemotePrompt {

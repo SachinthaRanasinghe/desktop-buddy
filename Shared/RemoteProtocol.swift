@@ -4,7 +4,7 @@ import Foundation
 /// What Bimo on the Mac and the iPhone app say to each other. Compiled into both.
 enum Remote {
     /// Raised when old and new apps can no longer understand each other.
-    static let version = 2
+    static let version = 3
     static let defaultPort: UInt16 = 47133
 
     static func newKey() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
@@ -59,7 +59,8 @@ enum RemoteAction: Codable, Equatable {
     /// The new key from `welcome` is stored; the one from the QR code can go.
     case keySaved
     /// `id` is made on the iPhone, so a request sent twice after a lost connection starts one task.
-    case submit(id: UUID, text: String)
+    /// With `follows`, it is a reply to that task and its answer.
+    case submit(id: UUID, text: String, follows: UUID?)
     case answer(prompt: UUID, RemoteAnswer)
     case cancel(UUID)
     case pause(UUID)
@@ -68,8 +69,11 @@ enum RemoteAction: Codable, Equatable {
     case delete(UUID)
     /// All finished tasks, except those that were not finished yet when the user was asked.
     case deleteFinished(keep: [UUID])
-    /// Keep sending the details of this task; nil to stop.
-    case watch(UUID?)
+    /// Keep sending the details of these tasks; none to stop.
+    case watch([UUID])
+    /// Alerts through ntfy while the app is closed. The answer is the event `alerts`.
+    case setAlerts(Bool)
+    case testAlert
     /// What is in a folder; nil for the places to start from.
     case list(String?)
 }
@@ -95,6 +99,8 @@ enum RemoteEvent: Codable, Equatable {
     case reply(id: Int, task: UUID?, problem: String?)
     case state(RemoteState)
     case detail(RemoteDetail)
+    /// The ntfy topic the Mac sends alerts to; nil when they are off.
+    case alerts(topic: String?)
     case folder(id: Int, RemoteFolder)
     /// The answer to `fetch`. The file's bytes from `offset` on follow, as plain data.
     case file(RemoteFileInfo)
@@ -142,6 +148,8 @@ struct RemoteTask: Codable, Equatable, Identifiable {
     var createdAt: Date
     var updatedAt: Date
     var scheduled: Bool
+    /// The task this one is a reply to.
+    var follows: UUID?
 }
 
 struct RemotePrompt: Codable, Equatable, Identifiable {

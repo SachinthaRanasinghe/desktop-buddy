@@ -6,6 +6,7 @@ import AppKit
 ///
 ///     BUDDY_AGENT_RUN="Organize ~/BimoTest"            the request
 ///     BUDDY_AGENT_PROVIDER=ollama|anthropic|openAICompatible   (ollama: free, on this Mac, no key)
+///                                                       saved: the provider, model and key set in Bimo's Settings
 ///     BUDDY_AGENT_MODEL=...   BUDDY_AGENT_BASE_URL=...
 ///     BUDDY_AGENT_KEY_ENV=NAME_OF_ENV_VAR_WITH_KEY      (the key itself is never passed on the command line)
 ///     BUDDY_AGENT_ALLOW=~/BimoTest:~/Other              folders approved for read/write; everything else is denied
@@ -200,7 +201,7 @@ enum AgentCommandLine {
         let key = env["BUDDY_AGENT_KEY_ENV"].flatMap { env[$0] }
         let provider: AIProvider
         do {
-            provider = try AIProviderFactory.make(kind: kind, model: env["BUDDY_AGENT_MODEL"] ?? kind.defaultModel,
+            provider = env["BUDDY_AGENT_PROVIDER"] == "saved" ? try AgentSettings().makeProvider() : try AIProviderFactory.make(kind: kind, model: env["BUDDY_AGENT_MODEL"] ?? kind.defaultModel,
                                                   baseURL: env["BUDDY_AGENT_BASE_URL"] ?? kind.defaultBaseURL,
                                                   apiKey: key, effort: env["BUDDY_AGENT_EFFORT"] ?? "medium")
         } catch {

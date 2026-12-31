@@ -72,6 +72,8 @@ struct ToolResult {
 /// Everything a tool may use while running.
 struct ToolContext {
     let taskID: UUID
+    /// Projects that the tasks before this one in the same conversation changed.
+    var earlierProjects: Set<String> = []
     let outputFolder: URL
     let paths: PathPolicy
     let workspace: AgentWorkspace

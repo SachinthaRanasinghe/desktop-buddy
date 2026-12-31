@@ -5,6 +5,15 @@ import Observation
 @testable import Desktop_Buddy   // the Mac's tests run this file against the real Mac side
 #endif
 
+/// Tasks that are replies to each other, oldest first.
+struct RemoteThread: Identifiable, Equatable {
+    var tasks: [RemoteTask]
+    var id: UUID { first.id }
+    var first: RemoteTask { tasks[0] }
+    var last: RemoteTask { tasks[tasks.count - 1] }
+    var isFinished: Bool { tasks.allSatisfy(\.status.isFinished) }
+}
+
 /// The iPhone's side of the connection: finds the Mac, keeps what it last said, and sends requests.
 @Observable
 final class BimoClient {
@@ -19,6 +28,8 @@ final class BimoClient {
         var text: String
         var createdAt = Date.now
         var problem: String?
+        /// The task it is a reply to.
+        var follows: UUID?
     }
 
     private struct Saved: Codable {
@@ -34,6 +45,12 @@ final class BimoClient {
     private(set) var prompts: [RemotePrompt] = []
     private(set) var details: [UUID: RemoteDetail] = [:]
     private(set) var waiting: [Waiting] = []
+    /// The ntfy topic the Mac sends alerts to; nil when they are off.
+    private(set) var alertTopic: String?
+    /// Conversations, newest first.
+    private(set) var threads: [RemoteThread] = []
+    /// A task to show, from a tapped alert.
+    var wanted: UUID?
     /// Why pairing or the last request did not work, for an alert.
     var problem: String?
     let files: FileFetcher
@@ -51,7 +68,7 @@ final class BimoClient {
     @ObservationIgnored private var nextID = 1
     @ObservationIgnored private var replies: [Int: (UUID?, String?) -> Void] = [:]
     @ObservationIgnored private var folders: [Int: (RemoteFolder) -> Void] = [:]
-    @ObservationIgnored private var watched: UUID?
+    @ObservationIgnored private var watched: [UUID] = []
     /// Waiting requests now on their way.
     @ObservationIgnored private var sending: Set<UUID> = []
     @ObservationIgnored var retryDelays: [Double] = [1, 2, 4, 8, 15]
@@ -68,12 +85,28 @@ final class BimoClient {
         status = .connecting
         if let cacheURL, let data = try? Data(contentsOf: cacheURL), let saved = try? JSONDecoder().decode(Saved.self, from: data) {
             tasks = saved.tasks
+            threads = Self.threads(tasks)
             waiting = saved.waiting
         }
     }
 
     var activeTasks: [RemoteTask] { tasks.filter { !$0.status.isFinished } }
-    var finishedTasks: [RemoteTask] { tasks.filter(\.status.isFinished) }
+    var activeThreads: [RemoteThread] { threads.filter { !$0.isFinished } }
+    var finishedThreads: [RemoteThread] { threads.filter(\.isFinished) }
+    /// The conversation a task belongs to.
+    func thread(with task: UUID) -> RemoteThread? { threads.first { $0.tasks.contains { $0.id == task } } }
+
+    static func threads(_ tasks: [RemoteTask]) -> [RemoteThread] {
+        let all = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        func root(_ task: RemoteTask) -> UUID {
+            var current = task
+            // A task that is gone (deleted) starts the conversation anew. The count guards against going round in circles.
+            for _ in tasks { guard let next = current.follows.flatMap({ all[$0] }) else { break }; current = next }
+            return current.id
+        }
+        return Dictionary(grouping: tasks, by: root).values.map { RemoteThread(tasks: $0.sorted { $0.createdAt < $1.createdAt }) }
+            .sorted { $0.last.createdAt > $1.last.createdAt }
+    }
     func task(_ id: UUID) -> RemoteTask? { tasks.first { $0.id == id } }
 
     // MARK: Pairing
@@ -95,7 +128,7 @@ final class BimoClient {
         disconnect()
         _ = savePairing(nil)
         pairing = nil
-        tasks = []; prompts = []; details = [:]; waiting = []; host = nil
+        tasks = []; threads = []; prompts = []; details = [:]; waiting = []; host = nil; alertTopic = nil; wanted = nil
         isRefused = false
         failures = 0
         files.removeAll()
@@ -256,6 +289,7 @@ final class BimoClient {
         case .reply(let id, let task, let problem): replies.removeValue(forKey: id)?(task, problem)
         case .state(let state): apply(state)
         case .detail(let detail): details[detail.id] = detail
+        case .alerts(let topic): alertTopic = topic
         case .folder(let id, let folder):
             replies[id] = nil
             folders.removeValue(forKey: id)?(folder)
@@ -285,7 +319,7 @@ final class BimoClient {
     private func ready() {
         failures = 0
         status = .connected
-        if let watched { request(.watch(watched)) }
+        if !watched.isEmpty { request(.watch(watched)) }
         sendWaiting()
         for path in files.takePaused() { fetch(path) }
     }
@@ -295,6 +329,7 @@ final class BimoClient {
         for id in state.removed { all[id] = nil; details[id] = nil }
         for task in state.tasks { all[task.id] = task }
         tasks = all.values.sorted { $0.createdAt > $1.createdAt }
+        threads = Self.threads(tasks)
         prompts = state.prompts
         save()
     }
@@ -321,10 +356,10 @@ final class BimoClient {
     // MARK: What the user does
 
     /// Sent now, or as soon as the Mac can be reached.
-    func give(_ text: String) {
+    func give(_ text: String, follows: UUID? = nil) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, pairing != nil else { return }
-        waiting.append(Waiting(text: text))
+        waiting.append(Waiting(text: text, follows: follows))
         save()
         sendWaiting()
     }
@@ -338,7 +373,7 @@ final class BimoClient {
         guard status == .connected else { return }
         for item in waiting where item.problem == nil && !sending.contains(item.id) {
             sending.insert(item.id)
-            request(.submit(id: item.id, text: item.text)) { [weak self] task, problem in
+            request(.submit(id: item.id, text: item.text, follows: item.follows)) { [weak self] task, problem in
                 guard let self else { return }
                 self.sending.remove(item.id)
                 // No answer because the connection broke: it stays and is sent again under the same id.
@@ -356,6 +391,14 @@ final class BimoClient {
     func resume(_ task: UUID) { tell(.resume(task)) }
     /// The task leaves the list when the Mac says it is gone.
     func delete(_ task: UUID) { tell(.delete(task)) }
+    func delete(_ thread: RemoteThread) { for task in thread.tasks.reversed() { delete(task.id) } }
+    func setAlerts(_ on: Bool) { tell(.setAlerts(on)) }
+    /// True when the Mac could send it.
+    func testAlert() async -> Bool {
+        let why: String? = await withCheckedContinuation { answer in request(.testAlert) { _, problem in answer.resume(returning: problem) } }
+        if let why { problem = why }
+        return why == nil
+    }
     func deleteFinished(keep: [UUID]) { tell(.deleteFinished(keep: keep)) }
 
     private func tell(_ action: RemoteAction) {
@@ -381,16 +424,18 @@ final class BimoClient {
 
     #if DEBUG
     /// Fills the screens without a Mac, for checking layouts.
-    func showExample(_ state: RemoteState, details: [RemoteDetail], status: Status) {
+    func showExample(_ state: RemoteState, details: [RemoteDetail], status: Status, alertTopic: String? = nil) {
+        self.alertTopic = alertTopic
         apply(state)
         self.details = Dictionary(details.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         self.status = status
     }
     #endif
 
-    /// Follows one task's details while its screen is open.
-    func watch(_ task: UUID?) {
-        watched = task
-        if status == .connected { request(.watch(task)) }
+    /// Follows the details of these tasks while their screen is open.
+    func watch(_ tasks: [UUID]) {
+        guard tasks != watched else { return }
+        watched = tasks
+        if status == .connected { request(.watch(tasks)) }
     }
 }

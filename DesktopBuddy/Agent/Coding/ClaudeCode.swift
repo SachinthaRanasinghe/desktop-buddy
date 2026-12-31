@@ -24,6 +24,9 @@ final class ClaudeCode {
     /// The user's own projects a task has already started changing.
     private var opened: [UUID: Set<String>] = [:]
 
+    /// How each project looked when Bimo last touched it, so a reply can go on with changes that are only Bimo's.
+    private var left: [String: ProjectSnapshot] = [:]
+
     init(executable: URL? = ClaudeCode.find(), timeout: Double = 30 * 60) {
         self.executable = executable
         self.timeout = timeout
@@ -36,6 +39,9 @@ final class ClaudeCode {
     }
 
     func hasOpened(_ folder: URL, task: UUID) -> Bool { opened[task]?.contains(folder.path) == true }
+    func leave(_ folder: URL, _ files: ProjectSnapshot) { left[folder.path] = files }
+    func isLeft(_ folder: URL, _ files: ProjectSnapshot) -> Bool { left[folder.path] == files }
+    func isAsLeft(_ folder: URL) -> Bool { left[folder.path] == ProjectSnapshot(folder) }
     func markOpened(_ folder: URL, task: UUID) { opened[task, default: []].insert(folder.path) }
 
     /// The address of `page` (a real path) in a preview of `root`.

@@ -53,6 +53,14 @@ struct RemoteSettingsView: View {
                     Button("Pair an iPhone…") { remote.startPairing(); showCode = true }
                 }
                 Section {
+                    Toggle("Alerts when the app is closed", isOn: Binding(get: { settings.alertTopic != nil }, set: { controller.setPhoneAlerts($0) }))
+                    if let topic = settings.alertTopic {
+                        LabeledContent("Channel") { Text(topic).font(.callout.monospaced()).textSelection(.enabled) }
+                    }
+                } footer: {
+                    Text("Through the free app ntfy. In Bimo on the iPhone, open the menu and choose Alerts to set it up. The messages pass ntfy's server, so they only say that a task is finished or needs you, never what it is about.")
+                }
+                Section {
                     if let address = MacAddresses.tailscale(in: hosts) {
                         Label("Works from anywhere, through Tailscale (\(address))", systemImage: "globe").foregroundStyle(.green)
                     } else {
