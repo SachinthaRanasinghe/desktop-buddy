@@ -15,6 +15,8 @@ import AppKit
 ///     BUDDY_AGENT_WORKSPACE=/path                       output workspace (default ~/Documents/Bimo)
 ///     BUDDY_AGENT_STOP_AFTER=seconds                    press Stop All after this long (tests stopping)
 ///     BUDDY_AGENT_RESUME=<task uuid>                    resume an existing task from BUDDY_AGENT_STATE instead
+///     BUDDY_AGENT_ALLOW_PUSH=1                          approve commits and pushes to GitHub (inside BUDDY_AGENT_ALLOW)
+///     BUDDY_AGENT_GITHUB=<bare repository>              push there instead of GitHub
 ///     BUDDY_AGENT_WEB=1                                 approve visiting sites and clicking/typing on them
 ///     BUDDY_AGENT_ALLOW_SUBMIT=1                        also approve send/submit/buy prompts (default: denied)
 ///     BUDDY_AGENT_BROWSER_PROFILE=/path                 Chrome profile to use (default: a profile inside BUDDY_AGENT_STATE)
@@ -217,6 +219,7 @@ enum AgentCommandLine {
         let apps = AppControlService(driver: MacAppDriver())
         let coder = ClaudeCode()
         coder.allowed = env["BUDDY_AGENT_CODE"] == "1"
+        if let folder = env["BUDDY_AGENT_GITHUB"] { coder.github.address = { _ in folder } }
         if let model = env["BUDDY_AGENT_CODE_MODEL"] { coder.model = model }
         let allowedApps = (env["BUDDY_AGENT_APPS"] ?? "").split(separator: ":").compactMap { try? apps.find(String($0)) }
             .map { AppScope.app($0.bundleID) }
@@ -234,12 +237,13 @@ enum AgentCommandLine {
                 case .browser, .browserAction: return allowWeb
                 case .appRead, .appControl: return allowedApps.contains(request.scope) || (request.scope == AppScope.runningList && !allowedApps.isEmpty)
                 case .codingAgent, .terminal: return coder.allowed
+                case .publishCode: return inside && env["BUDDY_AGENT_ALLOW_PUSH"] == "1"
                 case .externalCommunication, .sensitiveAppAction:
                     return allowSubmit && (!AppScope.isApp(request.scope) || allowedApps.contains(request.scope))
                 default: return false
                 }
             }
-            for request in prompt.requests { say("  PERMISSION \(ok ? "ALLOWED" : "DENIED "): [\(request.category.rawValue)] \(request.action)") }
+            for request in prompt.requests { say("  PERMISSION \(ok ? "ALLOWED" : "DENIED "): [\(request.category.rawValue)] \(request.action)"); if let changes = request.changes { say(changes.diff) } }
             return ok ? .allowForTask : .deny
         }
         let profile = env["BUDDY_AGENT_BROWSER_PROFILE"].map { URL(fileURLWithPath: $0) } ?? state.appendingPathComponent("Browser Profile")

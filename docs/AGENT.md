@@ -175,11 +175,19 @@ Bimo's AI gives the work to Claude Code, runs the result, looks at it, and sends
 
 **Honest results.** If the last command failed, or a page last opened with errors, the task cannot count as completed. Changed code goes back to "not run or tested".
 
+## Commit and push (`GitHub`, tool `commit_and_push`)
+
+- **Only what the user saw.** The files are staged in a second index and written as a Git tree. The user sees every changed line, the repository, the branch, the message and earlier commits that would go up too, and is asked every time (`publishCode`, a hard gate; Face ID on the iPhone). After the yes everything is compared again; if anything changed, the user is asked again. The commit is made from that tree, so the project's own hooks do not run.
+- **The sign-in stays away from the project.** Reading and committing run in the sandbox. The push runs outside it with the keychain sign-in (or `gh`), from an empty temporary repository that borrows the project's objects, so the project's Git settings, hooks and remote helpers have no effect. The address is always built from `owner/name` on github.com.
+- **Refused:** passwords and keys (file names and added lines, in every commit on the way), Git LFS and other filters, a branch where GitHub has commits that this Mac does not, unfinished merges. Never with force.
+- **Checked:** GitHub is asked for the branch afterwards.
+- **Not possible yet:** pulling, merging, switching branches, making a new repository.
+
 ## Checks against false success
 
 The AI's "completed" is compared with the journal (`TaskCheck`). It is refused once, with the reasons, when the user asked for Claude and `build_software` did not run, when a change was asked for in a project and no file changed, or when a push was asked for and none worked. If the AI still says "completed", the task ends as partly done or failed, and the reasons are shown and remembered. A failed commit or push is made up for only by one that works, not by a command that just looks (`git status`).
 
-## iPhone app (remote, phases 1 to 3)
+## iPhone app (remote, phases 1 to 4)
 
 `BimoMobile/` is an iPhone app that gives tasks to this Mac, follows them and answers questions. It has no AI and runs nothing itself. Off by default: Settings, iPhone.
 
@@ -202,7 +210,7 @@ BimoMobile (BimoClient) ⇄ RemoteLink (TLS) ⇄ RemoteHost → AgentEngine + Pe
 - **Alerts** (`PhoneAlerts`). A free Apple account has no push messages, so the Mac posts to a random topic on ntfy.sh while the iPhone app is closed. Off by default. The messages never say what a task is about.
 - **Deleting history.** Finished tasks can be deleted one by one or all at once, on the iPhone and in the task window. This removes the task's folder in Bimo's support folder; files it made stay, and so does the activity log. Tasks that are not finished are refused, and one that finishes while the user is being asked is kept. Copies of Mac files on the iPhone are deleted separately (or by themselves after 3 days).
 - **Results.** `finish_task` lists files the user asked to get in `outputs`; the iPhone shows pictures in the result and opens the others on a tap.
-- **Not yet:** follow-up messages, voice, notifications, pushing to GitHub.
+- **Not yet:** checked and made reliable away from home.
 
 Build it with the `BimoMobile` scheme. With a free Apple account it runs for 7 days per install. `RemoteTests` run the iPhone's connection code against the real Mac side. Screens without an iPhone: build for Mac Catalyst and run with `BIMO_EXAMPLE=home BIMO_SHOT=/path.png`.
 

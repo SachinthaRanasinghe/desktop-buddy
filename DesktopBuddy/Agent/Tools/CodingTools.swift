@@ -146,6 +146,9 @@ struct RunProjectTool: AgentTool {
     func permissions(_ input: ToolInput, _ context: ToolContext) async throws -> [PermissionRequest] {
         _ = try coder(context)
         let command = try ProjectRunner.check(try input.string("command")), folder = try projectFolder(input, context, mustExist: true)
+        if !TaskCheck.gitActions(command).isDisjoint(with: ["commit", "push"]), FileManager.default.fileExists(atPath: folder.appendingPathComponent(".git").path) {
+            throw ToolError.notAllowed("Commands have no sign-in for this. Use commit_and_push: it shows the user the changes and asks them.")
+        }
         return [PermissionRequest(category: .terminal, scope: folder.path,
                                   action: "\(input.bool("network", default: false) ? "With internet access" : "Without internet access"), run: \(command)")]
     }
@@ -182,6 +185,65 @@ struct RunProjectTool: AgentTool {
                           outputs: TaskCheck.onlyLooks(command) ? [] : [TaskOutput(path: folder.path, kind: .folder, verified: run.succeeded, verification: note, createdAt: .now)],
                           modifiedPaths: added.isEmpty && changed.isEmpty && removed.isEmpty ? [] : [folder.path],
                           verification: note, apps: ["Terminal command (sandboxed)"])
+    }
+}
+
+struct CommitAndPushTool: AgentTool {
+    let name = "commit_and_push"
+    let description = """
+    Commit all changes in a Git project and push its current branch to GitHub. Only when the user asked for it. The user sees \
+    every changed line and decides. Check the work first (run_project, preview_project): what is online cannot be taken back.
+    """
+    var schema: JSONValue {
+        Schema.object([
+            "project": Schema.string(projectHelp),
+            "message": Schema.string("Commit message: what changed, in one short line."),
+            "push": Schema.boolean("False to commit on this Mac only. Default true."),
+        ], required: ["project", "message"])
+    }
+    var isMutating: Bool { true }
+
+    static func pushes(_ input: JSONValue) -> Bool { ToolInput(raw: input).bool("push", default: true) }
+
+    func summary(_ input: ToolInput, _ context: ToolContext) -> String {
+        "\(Self.pushes(input.raw) ? "Commit and push" : "Commit") “\(input.optionalString("project") ?? "a project")”\(Self.pushes(input.raw) ? " to GitHub" : "")"
+    }
+
+    private func look(_ input: ToolInput, _ context: ToolContext) async throws -> GitHub.Plan {
+        let message = try GitHub.checkMessage(try input.string("message"))
+        return try await coder(context).github.look(try projectFolder(input, context, mustExist: true), message: message, pushes: Self.pushes(input.raw))
+    }
+
+    func permissions(_ input: ToolInput, _ context: ToolContext) async throws -> [PermissionRequest] {
+        let github = try coder(context).github, plan = try await look(input, context)
+        // Nothing to ask; `run` says so.
+        guard !plan.isEmpty else { return [] }
+        let changes = try await github.changes(plan)
+        github.approve(plan, task: context.taskID)
+        let count = changes.files.count + changes.more, files = "\(count) changed file\(count == 1 ? "" : "s")"
+        let place = "\(plan.repository) on GitHub, branch \(plan.branch)\(plan.online == nil ? " (new)" : "")"
+        var action = !plan.pushes ? "Commit \(files) on this Mac only, branch \(plan.branch)" : plan.hasChanges ? "Commit and push \(files) to \(place)" : "Push \(files) to \(place)"
+        if plan.hasChanges { action += ". Message: “\(plan.message)”" }
+        if !changes.earlier.isEmpty { action += ". Includes \(changes.earlier.count) commit\(changes.earlier.count == 1 ? "" : "s") made earlier" }
+        return [PermissionRequest(category: .publishCode, scope: plan.folder.path, action: action, changes: changes)]
+    }
+
+    func run(_ input: ToolInput, _ context: ToolContext) async throws -> ToolResult {
+        let github = try coder(context).github, approved = github.takeApproved(context.taskID), plan = try await look(input, context)
+        if plan.isEmpty, approved == nil {
+            let note = plan.pushes ? "Nothing new: GitHub already has everything" : "Nothing new to commit"
+            return ToolResult(forModel: "\(note). Nothing was committed or pushed now.", verification: note, apps: ["Git"])
+        }
+        guard plan == approved else { throw ToolError.failed("The project or GitHub changed while the user was deciding, so nothing was committed or pushed. Call commit_and_push again to show the user the new state.") }
+        let done = try await github.carryOut(plan, activity: context.activity)
+        let short = done.commit.prefix(7)
+        guard done.pushed else {
+            return ToolResult(forModel: "Committed as \(short) on branch \(plan.branch), on this Mac only. Nothing was pushed.", modifiedPaths: [plan.folder.path],
+                              verification: "Committed as \(short), not pushed", apps: ["Git"])
+        }
+        let link = "https://github.com/\(plan.repository)/commit/\(done.commit)"
+        return ToolResult(forModel: "Pushed commit \(short) to \(plan.repository), branch \(plan.branch). GitHub shows it (checked). Give the user this link: \(link)\nIf a website is built from this repository, it may take some minutes to update; you have not checked it.",
+                          modifiedPaths: done.committed ? [plan.folder.path] : [], verification: "Commit \(short) is on GitHub: \(plan.repository), \(plan.branch)", apps: ["Git", "GitHub"])
     }
 }
 

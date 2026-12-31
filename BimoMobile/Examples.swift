@@ -63,6 +63,8 @@ enum Examples {
         case "picture": NavigationStack { TaskView(id: photo, client: client(.connected)) }
         case "reply": NavigationStack { TaskView(id: finished, client: client(.connected)) }
         case "alerts": AlertsView(client: client(.connected))
+        case "push": NavigationStack { TaskView(id: working, client: client(.connected)) }
+        case "lines": ScrollView { CodeChangesText(changes: changes).padding() }
         case "partly": NavigationStack { TaskView(id: partly, client: client(.connected)) }
         case "paused": NavigationStack { TaskView(id: paused, client: client(.connected)) }
         case "offline": HomeView(client: client(.offline("Can't reach MacBook Air. It may be asleep, offline, or Bimo may not be running.")))
@@ -82,6 +84,34 @@ enum Examples {
 
     private static var made: BimoClient?
     /// Made once: a new one for every redraw would never settle.
+    private static let changes = CodeChanges(files: [.init(path: "index.html", added: 5, removed: 1), .init(path: "clock.png", isNew: true), .init(path: "styles.css", added: 1, removed: 0)], diff: #"""
+diff --git a/index.html b/index.html
+index 1..2 100644
+--- a/index.html
++++ b/index.html
+@@ -12,6 +12,14 @@
+       <h2>Projects</h2>
+       <ul class="project-list">
+-        <li><h3>Tip Calculator</h3></li>
++        <li class="card"><h3>Tip Calculator</h3></li>
++        <li class="card">
++          <h3>Weather Clock</h3>
++          <p>Shows the weather on a clock face.</p>
++        </li>
+       </ul>
+diff --git a/clock.png b/clock.png
+new file mode 100644
+index 0..3
+Binary files /dev/null and b/clock.png differ
+diff --git a/styles.css b/styles.css
+index 4..5 100644
+--- a/styles.css
++++ b/styles.css
+@@ -1 +1,2 @@
+ body { font-family: system-ui; }
++.card { padding: 1rem; border-radius: 12px; }
+"""#)
+
     private static func client(_ status: BimoClient.Status) -> BimoClient {
         if let made { return made }
         let client = makeClient(status)
@@ -96,7 +126,9 @@ enum Examples {
         }
         let prompt = RemotePrompt(id: UUID(), task: working, taskTitle: "Clean up my desktop and organize my files", items: [
             .init(symbol: "square.and.pencil", action: "Move 14 item(s) into ~/Desktop/Screenshots, ~/Desktop/Documents", kind: "Create, edit and move files", place: "~/Desktop", why: "Bimo needs to create or change files here to do the task.")], risky: false)
-        client.showExample(RemoteState(full: true, prompts: status == .connected ? [prompt] : [], tasks: [
+        let push = RemotePrompt(id: UUID(), task: working, taskTitle: "Update my portfolio and push it to GitHub", items: [
+            .init(symbol: "arrow.up.circle", action: "Commit and push 3 changed files to sam-example/portfolio on GitHub, branch main. Message: “Add Weather Clock”", kind: "Commit and push code", place: "~/projects/portfolio", why: "Exactly these changes are committed. When they are pushed, everyone who can see the repository on GitHub can see them, and a website connected to it may update.", changes: changes)], risky: true)
+        client.showExample(RemoteState(full: true, prompts: status == .connected ? [example == "push" ? push : prompt] : [], tasks: [
             task(working, "Clean up my desktop and organize my files", .waitingForPermission, "Needs your OK", 60),
             task(finished, "Find the PDF invoices in Downloads", .completed, "Found **6 PDF invoices**, moved them into a new Invoices folder and listed them in Invoices.xlsx.", 5_000),
             task(partly, "Find software engineering jobs in Dubai", .partial, "Found 12 jobs. Two pages could not be opened.", 90_000),

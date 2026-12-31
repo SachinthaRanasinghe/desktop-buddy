@@ -3,7 +3,7 @@ import Observation
 
 /// Kinds of access the agent can ask for.
 enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
-    case fileRead, fileWrite, fileDelete, appRead, appControl, sensitiveAppAction, browser, browserAction, codingAgent, terminal, systemSettings, externalCommunication
+    case fileRead, fileWrite, fileDelete, appRead, appControl, sensitiveAppAction, browser, browserAction, codingAgent, terminal, publishCode, systemSettings, externalCommunication
 
     var id: String { rawValue }
 
@@ -19,6 +19,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .browserAction: "Click and type on a website"
         case .codingAgent: "Build software with Claude Code"
         case .terminal: "Run commands"
+        case .publishCode: "Commit and push code"
         case .systemSettings: "Change system settings"
         case .externalCommunication: "Send, submit, publish or buy"
         }
@@ -36,6 +37,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .browserAction: "cursorarrow.click"
         case .codingAgent: "hammer"
         case .terminal: "terminal"
+        case .publishCode: "arrow.up.circle"
         case .systemSettings: "gearshape"
         case .externalCommunication: "paperplane"
         }
@@ -54,6 +56,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .browserAction: "Bimo needs to click links and buttons or fill in fields on this site. Anything that sends, submits or buys is asked separately."
         case .codingAgent: "Claude Code reads and edits files in this project folder only. The instructions and project files are sent to Anthropic, and it uses your Claude plan. Claude Code cannot run commands."
         case .terminal: "The command is walled off: it can change only this project folder and cannot read your other files, control apps or use your passwords."
+        case .publishCode: "Exactly these changes are committed. When they are pushed, everyone who can see the repository on GitHub can see them, and a website connected to it may update."
         case .systemSettings: "This changes how your Mac is set up."
         case .externalCommunication: "This reaches other people or services and cannot be taken back."
         }
@@ -62,7 +65,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Hard gates are asked every single time and can never be granted permanently.
     var isHardGate: Bool {
         switch self {
-        case .fileDelete, .sensitiveAppAction, .terminal, .systemSettings, .externalCommunication: true
+        case .fileDelete, .sensitiveAppAction, .terminal, .publishCode, .systemSettings, .externalCommunication: true
         default: false
         }
     }
@@ -75,6 +78,8 @@ struct PermissionRequest: Codable, Equatable, Sendable {
     var scope: String
     /// Plain description of the exact action, e.g. "Move 12 files into ~/Downloads/Invoices".
     var action: String
+    /// For code: what exactly would change.
+    var changes: CodeChanges?
 }
 
 /// How a scope is shown to people: a folder as ~/..., a website or app by name.

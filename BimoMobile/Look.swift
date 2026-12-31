@@ -74,6 +74,7 @@ struct PromptCard: View {
                         Text(item.why).font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                if let changes = item.changes { CodeChangesView(changes: changes) }
             }
             HStack(spacing: 10) {
                 Button(role: .destructive) { reply(.deny) } label: { Text("Don't Allow").frame(maxWidth: .infinity) }.buttonStyle(.bordered)

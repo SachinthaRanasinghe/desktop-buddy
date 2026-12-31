@@ -78,7 +78,7 @@ final class ProjectRunner {
         return String(cString: path)
     }
 
-    func run(_ command: String, in folder: URL, network: Bool = false, blockedPorts: [Int] = [],
+    func run(_ command: String, in folder: URL, network: Bool = false, blockedPorts: [Int] = [], keep: UInt64 = 60_000,
              activity: @escaping (String) -> Void = { _ in }) async throws -> CommandRun {
         let fm = FileManager.default
         let scratch = fm.temporaryDirectory.appendingPathComponent("bimo-run-\(UUID().uuidString)", isDirectory: true)
@@ -139,7 +139,7 @@ final class ProjectRunner {
             }
         }
         return CommandRun(end: end ?? .exited(process.terminationReason == .exit ? process.terminationStatus : 128 + process.terminationStatus),
-                          output: Self.tail(log, bytes: 60_000), seconds: Date().timeIntervalSince(start))
+                          output: Self.tail(log, bytes: keep), seconds: Date().timeIntervalSince(start))
     }
 
     /// If Bimo quits or crashes, its end of standard input closes and everything the command started ends too.

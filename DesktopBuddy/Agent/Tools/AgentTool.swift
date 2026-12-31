@@ -173,18 +173,19 @@ enum ToolRegistry {
     /// Tools to leave out for a model with a small memory, where every tool description costs room for the task itself:
     /// the app tools unless the request is about an app, and then the browser unless it also mentions the web.
     static func leftOutForSmallModel(request: String, mentionsApp: Bool) -> Set<String> {
-        let code = #"\b(code|coding|program|software|script|website|web ?app|web ?page|game|project|claude code|build|develop|bug|html|css|javascript|typescript|python|swift|react)\b"#
+        let code = #"\b(code|coding|program|software|script|website|web ?app|web ?page|game|project|claude code|build|develop|bug|html|css|javascript|typescript|python|swift|react|git|github|commit|push)\b"#
         let research = #"\b(search|research|look up|online|internet|download|news)\b|https?:"#
         let isCode = request.range(of: code, options: [.regularExpression, .caseInsensitive]) != nil
         let isResearch = request.range(of: research, options: [.regularExpression, .caseInsensitive]) != nil
         // For software the browser is only needed to try pages out, unless the request also asks to look something up.
-        let extra: Set<String> = !isCode ? codingToolNames : isResearch ? [] : ["web_search", "open_page", "download_file", "go_back"]
+        var extra: Set<String> = !isCode ? codingToolNames : isResearch ? [] : ["web_search", "open_page", "download_file", "go_back"]
+        if request.range(of: #"\b(git|github|commit|push)\b"#, options: [.regularExpression, .caseInsensitive]) == nil { extra.insert("commit_and_push") }
         return extra.union(leftOutAppsOrBrowser(request: request, mentionsApp: mentionsApp))
     }
 
     /// Phase 4: building software.
     static func coding(browser: Bool) -> [AgentTool] {
-        [BuildSoftwareTool(), RunProjectTool()] + (browser ? [PreviewProjectTool()] : [])
+        [BuildSoftwareTool(), RunProjectTool(), CommitAndPushTool()] + (browser ? [PreviewProjectTool()] : [])
     }
     static let codingToolNames: Set<String> = Set(coding(browser: true).map(\.name))
 

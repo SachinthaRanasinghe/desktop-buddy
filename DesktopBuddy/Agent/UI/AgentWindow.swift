@@ -480,10 +480,12 @@ struct PermissionCard: View {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: request.category.symbol).frame(width: 20).foregroundStyle(request.category.isHardGate ? .red : .accentColor)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(request.action).fontWeight(.medium).textSelection(.enabled)
+                        // Never cut off: this is what the user says yes to.
+                        Text(request.action).fontWeight(.medium).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         Text("\(request.category.title) · \(displayScope(request.scope, paths: paths))")
                             .font(.caption).foregroundStyle(.secondary)
-                        Text(request.category.explanation).font(.caption).foregroundStyle(.secondary)
+                        Text(request.category.explanation).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if let changes = request.changes { CodeChangesView(changes: changes).padding(.top, 6) }
                     }
                 }
             }

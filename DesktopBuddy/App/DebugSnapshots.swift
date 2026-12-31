@@ -69,6 +69,10 @@ enum DebugSnapshots {
         write(view, size: CGSize(width: 1000, height: 760), to: url.appendingPathComponent("agent-tasks.png"))
         let report = AgentView(controller: agent, engine: engine, focus: ComposerFocus(), initialSelection: done.id).background(Color(nsColor: .windowBackgroundColor))
         write(report, size: CGSize(width: 1000, height: 1100), to: url.appendingPathComponent("agent-report.png"))
+        let changes = CodeChanges(files: [.init(path: "index.html", added: 5, removed: 1), .init(path: "clock.png", isNew: true)], earlier: ["1a2b3c4 My own work"], diff: "")
+        let push = PermissionPrompt(taskID: waiting.id, taskTitle: "Update my portfolio", requests: [
+            PermissionRequest(category: .publishCode, scope: paths.home.appendingPathComponent("projects/portfolio").path, action: "Commit and push 2 changed files to sam-example/portfolio on GitHub, branch main. Message: “Add Weather Clock”", changes: changes)], createdAt: .now)
+        write(PermissionCard(prompt: push, paths: paths, compact: true) { _ in }.padding().frame(width: 420, height: 380).background(Color(nsColor: .windowBackgroundColor)), size: CGSize(width: 420, height: 380), to: url.appendingPathComponent("agent-push.png"))
         let scheduler = Scheduler(engine: engine, fileURL: nil)
         try? scheduler.save(Routine(name: "Swift jobs in Dubai", kind: .task, request: "Find new Swift jobs in Dubai."))
         try? scheduler.save(Routine(name: "Careers page", kind: .page, target: "https://example.com/careers", unread: true, events: [

@@ -16,7 +16,7 @@ enum RemoteView {
 
     static func prompt(_ prompt: PermissionPrompt, paths: PathPolicy) -> RemotePrompt {
         RemotePrompt(id: prompt.id, task: prompt.taskID, taskTitle: prompt.taskTitle, items: prompt.requests.map {
-            .init(symbol: $0.category.symbol, action: $0.action, kind: $0.category.title, place: displayScope($0.scope, paths: paths), why: $0.category.explanation)
+            .init(symbol: $0.category.symbol, action: $0.action, kind: $0.category.title, place: displayScope($0.scope, paths: paths), why: $0.category.explanation, changes: $0.changes)
         }, risky: prompt.hasHardGate)
     }
 

@@ -18,6 +18,7 @@ final class ClaudeCode {
     private let timeout: Double
     /// Runs and tests what was built.
     let runner = ProjectRunner()
+    private(set) lazy var github = GitHub(runner: runner)
     private var previews: [UUID: PreviewServer] = [:]
     /// Pages looked at per task, so that later changes can be reported as not looked at again.
     private(set) var previewed: [UUID: Set<String>] = [:]
@@ -69,6 +70,7 @@ final class ClaudeCode {
         previews.removeValue(forKey: id)?.stop()
         previewed[id] = nil
         opened[id] = nil
+        github.endTask(id)
     }
 
     /// Files Claude Code must not open even inside a project: secrets, and what Git would run later.

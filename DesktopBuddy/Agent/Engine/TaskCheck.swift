@@ -8,7 +8,16 @@ enum TaskCheck {
             || matches(request, #"\b(build|make|create|update|fix|change|write|add|code|do)\b.{0,80}\bwith claude\b"#)
     }
 
-    static func wantsPush(_ request: String) -> Bool { matches(request, #"\b(push|upload|publish)\b.{0,60}\bgit(hub)?\b|\bgit push\b"#) }
+    static func wantsPush(_ request: String) -> Bool {
+        !matches(request, #"\b(don'?t|don’t|do not|never|without|not)\s+(\w+\s+){0,2}push"#)
+            && (matches(request, #"\b(push|upload|publish)\b.{0,60}\bgit(hub)?\b|\bgit push\b"#)
+                || matches(request, #"\bcommit\b.{0,30}\bpush\b|^\W*((ok|okay|yes|now|please|and|then)\W+)*push\b(?! notif)|\bpush (it|this|them|everything|(the|my|all)( the| my)? (code|changes?|updates?|commits?|project|website|site))\b"#))
+    }
+
+    static func wantsCommit(_ request: String) -> Bool {
+        !matches(request, #"\b(don'?t|don’t|do not|never|without|not)\s+(\w+\s+){0,2}commit"#)
+            && matches(request, #"\bgit commit\b|\bcommit (it|this|them|everything|and push|(the|my|all|these)( the| my)? (code|changes?|updates?|files?|project|website|site))\b"#)
+    }
 
     static func wantsChange(_ request: String) -> Bool {
         // Names of folders are not verbs, and questions want an answer.
@@ -44,6 +53,11 @@ enum TaskCheck {
         return Set(["commit", "push", "merge", "pull", "rebase", "tag"].filter { bare.range(of: #"\bgit\b[^&|;\n]*\s\#($0)\b"#, options: .regularExpression) != nil })
     }
 
+    static func gitActions(_ step: TaskStep) -> Set<String> {
+        if step.tool == "commit_and_push" { return CommitAndPushTool.pushes(step.input) ? ["commit", "push"] : ["commit"] }
+        return command(step).map(gitActions) ?? []
+    }
+
     static func command(_ step: TaskStep) -> String? { step.tool == "run_project" ? step.input["command"]?.stringValue : nil }
 
     // MARK: The verdict
@@ -58,9 +72,9 @@ enum TaskCheck {
         if wantsClaude(task.request), !askedClaude { missing.append("You asked for Claude, but Claude was not used.") }
         let changed = !task.modifiedPaths.isEmpty || task.outputs.contains { $0.kind != .folder && $0.kind != .report && !previewed.contains($0.path) }
         if coded || wantsClaude(task.request), wantsChange(task.request), !changed { missing.append("No files were changed.") }
-        if wantsPush(task.request), !done.contains(where: { command($0).map { gitActions($0).contains("push") } ?? false }) {
-            missing.append("Nothing was pushed to GitHub.")
-        }
+        let git = done.reduce(into: Set<String>()) { $0.formUnion(gitActions($1)) }
+        if wantsCommit(task.request), !git.contains("commit") { missing.append("Nothing was committed.") }
+        if wantsPush(task.request), !git.contains("push") { missing.append("Nothing was pushed to GitHub.") }
         return missing
     }
 
@@ -72,10 +86,12 @@ enum TaskCheck {
         }
         func makesUp(_ later: TaskStep, for step: TaskStep) -> Bool {
             guard later.mutating, later.state == .succeeded || later.state == .alreadyDone, family(later.tool) == family(step.tool) else { return false }
+            let needed = gitActions(step)
+            if !needed.isEmpty { return needed.isSubset(of: gitActions(later)) }
+            // Committing something says nothing about whether it works.
+            if later.tool == "commit_and_push" { return false }
             guard let failed = command(step), !onlyLooks(failed) else { return true }
-            let needed = gitActions(failed)
-            guard let new = command(later) else { return needed.isEmpty }
-            return needed.isEmpty ? !onlyLooks(new) : needed.isSubset(of: gitActions(new))
+            return command(later).map { !onlyLooks($0) } ?? true
         }
         for (index, step) in steps.enumerated() where step.mutating && step.state == .failed {
             if !steps[(index + 1)...].contains(where: { makesUp($0, for: step) }) { return step }

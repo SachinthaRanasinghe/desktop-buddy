@@ -159,6 +159,8 @@ struct RemotePrompt: Codable, Equatable, Identifiable {
         var kind: String
         var place: String
         var why: String
+        /// For commits and pushes: what exactly would change.
+        var changes: CodeChanges?
     }
     var id: UUID
     var task: UUID
