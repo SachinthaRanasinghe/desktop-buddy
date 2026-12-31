@@ -175,6 +175,27 @@ Bimo's AI gives the work to Claude Code, runs the result, looks at it, and sends
 
 **Honest results.** If the last command failed, or a page last opened with errors, the task cannot count as completed. Changed code goes back to "not run or tested".
 
+## iPhone app (remote, phase 1)
+
+`BimoMobile/` is an iPhone app that gives tasks to this Mac, follows them and answers questions. It has no AI and runs nothing itself. Off by default: Settings, iPhone.
+
+```
+BimoMobile (BimoClient) ⇄ RemoteLink (TLS) ⇄ RemoteHost → AgentEngine + PermissionGate (unchanged)
+```
+
+- **Shared code** is in `Shared/`: messages (`RemoteProtocol`), the connection (`RemoteLink`), `TaskStatus`. `Remote.version` must match on both sides.
+- **`RemoteHost`** watches the engine as a window does and sends what changed, at most four times a second. The details of a task are sent only while its screen is open.
+- **Encryption.** TLS 1.2 with a pre-shared key per iPhone and an ephemeral key exchange (`ECDHE_PSK_WITH_CHACHA20_POLY1305`), by Network.framework. No certificates, no server in between. A connection that has no key ends before any message. After that the iPhone answers a one-time challenge with its key, so the Mac knows which iPhone it is.
+- **Pairing.** The QR code holds the Mac's addresses and a key that works once, within 5 minutes and while the code is shown. The Mac then gives the iPhone a new key. Keys are in the Keychain of each device; the iPhone's stays out of backups.
+- **Removing** an iPhone in Settings cuts it off at once. With the switch off, or with no iPhone paired and no code shown, the port (47133) is closed.
+- **Permissions** are the same as on the Mac. "Always Allow" is not in the protocol. Questions that are asked every time need Face ID or the passcode on the iPhone.
+- **Addresses.** `<name>.local`, the network address and the Tailscale address (100.64.0.0/10) are tried at the same time. The Mac sends its current addresses on every connection.
+- **Tasks given offline** wait on the iPhone and are sent when the app is open and the Mac answers. Each has an id, so one sent twice starts one task.
+- **Sleep.** While the app is open the Mac does not idle-sleep. A sleeping Mac cannot be reached.
+- **Not yet:** files, follow-up messages, voice, notifications, pushing to GitHub.
+
+Build it with the `BimoMobile` scheme. With a free Apple account it runs for 7 days per install. `RemoteTests` run the iPhone's connection code against the real Mac side. Screens without an iPhone: build for Mac Catalyst and run with `BIMO_EXAMPLE=home BIMO_SHOT=/path.png`.
+
 ## Safety
 
 - **Paths.** Only inside the home folder. Never `~/Library`, `.ssh`, `.aws`, `.gnupg`, `.env*`, keys or certificates, even with approval. Also never: hidden items directly in the home folder (`.zshrc`, `.gitconfig`, `.claude`), and `.git` folders, because other programs run what is in them.

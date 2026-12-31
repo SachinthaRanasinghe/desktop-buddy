@@ -86,6 +86,13 @@ enum DebugSnapshots {
         }
         let settings = SettingsView(coordinator: coordinator, agent: agent, section: .agent).background(Color(nsColor: .windowBackgroundColor))
         write(settings, size: CGSize(width: 560, height: 1250), to: url.appendingPathComponent("agent-settings.png"))
+        let host = RemoteHost(engine: engine, devices: RemoteDevices(fileURL: nil, readKeys: { nil }, saveKeys: { _ in true }), port: 0)
+        _ = host.devices.add(.init(id: UUID(), name: "iPhone (iPhone12,5)", pairedAt: .now, lastSeen: .now.addingTimeInterval(-7200)), key: Remote.newKey())
+        host.start(); host.startPairing()
+        let remote = RemoteSettingsView(controller: agent, preview: host)
+        write(remote.frame(width: 520, height: 600).background(Color(nsColor: .windowBackgroundColor)), size: CGSize(width: 520, height: 600), to: url.appendingPathComponent("iphone.png"))
+        write(remote.pairingSheet.background(Color(nsColor: .windowBackgroundColor)), size: CGSize(width: 380, height: 520), to: url.appendingPathComponent("iphone-pair.png"))
+        host.stop()
         let agentSettings = AgentSettingsView(controller: agent).frame(width: 520, height: 1500).background(Color(nsColor: .windowBackgroundColor))
         write(agentSettings, size: CGSize(width: 520, height: 1500), to: url.appendingPathComponent("agent-settings-full.png"))
         func quick(_ name: String, _ prepare: (QuickTaskModel) -> Void) {

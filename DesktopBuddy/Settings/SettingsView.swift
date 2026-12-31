@@ -10,7 +10,7 @@ struct SettingsView: View {
     @State private var section: SettingsSection = .companion
 
     enum SettingsSection: String, CaseIterable, Identifiable {
-        case companion = "Companion", behavior = "Behavior", focus = "Focus", privacy = "Privacy", agent = "Agent"
+        case companion = "Companion", behavior = "Behavior", focus = "Focus", privacy = "Privacy", agent = "Agent", iPhone = "iPhone"
         var id: String { rawValue }
     }
 
@@ -28,7 +28,7 @@ struct SettingsView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 440)
+            .frame(width: 490)
             .padding(.top, 14)
             .padding(.bottom, 4)
 
@@ -39,6 +39,8 @@ struct SettingsView: View {
             case .privacy: privacy
             case .agent:
                 if let agent { AgentSettingsView(controller: agent) } else { privacy }
+            case .iPhone:
+                if let agent { RemoteSettingsView(controller: agent) } else { privacy }
             }
         }
         .frame(width: 520, height: 600)

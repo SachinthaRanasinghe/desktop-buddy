@@ -16,6 +16,8 @@ final class AgentController {
     private(set) var coder: ClaudeCode?
     /// Scheduled tasks, watches and summaries.
     private(set) var scheduler: Scheduler?
+    /// The way in for paired iPhones; closed unless turned on in Settings.
+    private(set) var remote: RemoteHost?
     /// Last provider problem, shown in the task window.
     private(set) var setupProblem: String?
 
@@ -89,6 +91,9 @@ final class AgentController {
             let scheduler = Scheduler(engine: engine, fileURL: support.appendingPathComponent("schedule.json"))
             scheduler.onNews = { [weak self] routine, event in self?.scheduleNews(routine, event) }
             self.scheduler = scheduler
+            let remote = RemoteHost(engine: engine, devices: RemoteDevices(fileURL: support.appendingPathComponent("remote.json")))
+            remote.onPaired = { [weak self] name in self?.coordinator?.sayAgentLine("Hello, \(name)! You can reach me from there now.", important: true) }
+            self.remote = remote
             Notifier.shared.onOpen = { [weak self] in self?.showWindow() }
             engine.log.add(.system, "Agent mode turned on")
             let interrupted = engine.tasks.filter { $0.status == .interrupted }.count
@@ -100,6 +105,7 @@ final class AgentController {
         }
         scheduler?.start()
         startCare()
+        remoteSettingsChanged()
         registerHotKeys()
         coordinator?.buddy.onClicked = { [weak self] in self?.toggleQuickTask() }
     }
@@ -158,6 +164,7 @@ final class AgentController {
 
     private func deactivate() {
         stopCare()
+        remote?.stop()
         scheduler?.stop()
         if let engine {
             engine.stopAll()
@@ -189,6 +196,10 @@ final class AgentController {
     }
 
     func codingSettingsChanged() { coder?.allowed = settings.codingEnabled }
+
+    func remoteSettingsChanged() {
+        if settings.remoteEnabled { remote?.start() } else { remote?.stop() }
+    }
 
     func appSettingsChanged() { apps?.allowed = settings.appsEnabled }
 
