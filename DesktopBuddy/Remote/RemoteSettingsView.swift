@@ -30,9 +30,10 @@ struct RemoteSettingsView: View {
                     Text("Turn on Agent mode first, in the Agent tab.").font(.caption).foregroundStyle(.secondary)
                 } else if settings.remoteEnabled || preview != nil, let remote {
                     status(remote)
+                    Toggle("Let it open files on this Mac", isOn: $settings.remoteFiles)
                 }
             } footer: {
-                Text("From a paired iPhone you can give tasks, follow them and answer Bimo's questions. Everything still runs on this Mac, with the same permissions. “Always Allow” can only be given here. Anyone who can unlock a paired iPhone can use Bimo, so remove it here if you lose it.")
+                Text("From a paired iPhone you can give tasks, follow them, answer Bimo's questions and open files from your home folder (never passwords, keys or hidden files). Everything still runs on this Mac, with the same permissions. “Always Allow” can only be given here. Anyone who can unlock a paired iPhone can use Bimo, so remove it here if you lose it.")
             }
 
             if settings.enabled, settings.remoteEnabled || preview != nil, let remote {

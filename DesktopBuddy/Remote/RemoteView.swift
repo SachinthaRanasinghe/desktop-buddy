@@ -32,7 +32,8 @@ enum RemoteView {
             warnings: task.report?.engineNotes ?? [], nextSteps: task.report?.nextSteps ?? [],
             outputs: task.outputs.map {
                 let url = URL(fileURLWithPath: $0.path)
-                return .init(id: $0.id, name: url.lastPathComponent, place: paths.display(url.deletingLastPathComponent()), symbol: $0.kind.symbol, verified: $0.verified)
+                return .init(id: $0.id, name: url.lastPathComponent, place: paths.display(url.deletingLastPathComponent()), symbol: $0.kind.symbol, verified: $0.verified, path: $0.path,
+                             isFolder: RemoteFiles.isFolder(url), size: RemoteFiles.size(url, paths))
             },
             duration: task.report == nil ? nil : QuickTaskView.duration(task))
     }

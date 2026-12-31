@@ -92,6 +92,7 @@ final class AgentController {
             scheduler.onNews = { [weak self] routine, event in self?.scheduleNews(routine, event) }
             self.scheduler = scheduler
             let remote = RemoteHost(engine: engine, devices: RemoteDevices(fileURL: support.appendingPathComponent("remote.json")))
+            remote.allowsFiles = { [weak self] in self?.settings.remoteFiles ?? false }
             remote.onPaired = { [weak self] name in self?.coordinator?.sayAgentLine("Hello, \(name)! You can reach me from there now.", important: true) }
             self.remote = remote
             Notifier.shared.onOpen = { [weak self] in self?.showWindow() }

@@ -29,6 +29,9 @@ final class RemoteHost {
     /// The iPhone that was just paired.
     @ObservationIgnored var onPaired: (String) -> Void = { _ in }
 
+    /// Whether iPhones may browse and fetch files.
+    @ObservationIgnored var allowsFiles: () -> Bool = { true }
+
     @ObservationIgnored private let engine: AgentEngine
     @ObservationIgnored private let macName: String
     @ObservationIgnored private let hosts: () -> [String]
@@ -213,8 +216,8 @@ final class RemoteHost {
             return
         }
         guard let device = client.device else {
-            guard case .hello(let version, let device, let name, let proof) = request.action else { client.link.cancel(); return }
-            hello(client, version: version, device: device, name: name, proof: proof)
+            guard case .hello(let version, let device, let name, let proof, let fetch) = request.action else { client.link.cancel(); return }
+            hello(client, version: version, device: device, name: name, proof: proof, fetch: fetch)
             return
         }
         var task: UUID?, problem: String?
@@ -229,12 +232,15 @@ final class RemoteHost {
         case .watch(let id):
             client.watching = id
             client.sentDetail = nil
+        case .list(let path):
+            list(path, request.id, client)
+            return
         }
         client.link.send(RemoteEvent.reply(id: request.id, task: task, problem: problem))
         push()
     }
 
-    private func hello(_ client: Client, version: Int, device: UUID, name: String, proof: Data) {
+    private func hello(_ client: Client, version: Int, device: UUID, name: String, proof: Data, fetch: RemoteFetch?) {
         let isNew = pairing?.device == device
         guard let key = isNew ? pairing?.key : devices.trusted.first(where: { $0.device == device })?.key,
               Remote.isValid(proof, key: key, challenge: client.challenge, device: device) else {
@@ -249,6 +255,12 @@ final class RemoteHost {
         }
         client.device = device
         client.link.limit = 262_144
+        if let fetch {
+            guard !isNew else { client.link.cancel(); return }
+            connectionsChanged()
+            Task { await send(fetch, to: client) }
+            return
+        }
         client.name = String(PermissionGate.shown(name).prefix(60))
         if isNew { client.newKey = Remote.newKey() } else { devices.seen(device, name: client.name) }
         client.link.send(RemoteEvent.welcome(mac: macName, hosts: hosts(), newKey: client.newKey))
@@ -311,6 +323,39 @@ final class RemoteHost {
     }
 
     private func name(_ device: UUID) -> String { devices.all.first { $0.id == device }?.name ?? "iPhone" }
+
+    // MARK: Files
+
+    private func list(_ path: String?, _ id: Int, _ client: Client) {
+        guard allowsFiles() else { client.link.send(RemoteEvent.reply(id: id, task: nil, problem: RemoteFiles.off)); return }
+        let paths = engine.paths, workspace = engine.workspace.root
+        Task {
+            do {
+                // Off the main thread: a slow disk, or macOS asking for access to the folder, must not freeze Bimo.
+                let folder = try await Task.detached { try path.map { try RemoteFiles.list($0, paths) } ?? RemoteFiles.places(paths, workspace: workspace) }.value
+                client.link.send(RemoteEvent.folder(id: id, folder))
+            } catch {
+                client.link.send(RemoteEvent.reply(id: id, task: nil, problem: error.localizedDescription))
+            }
+        }
+    }
+
+    private func send(_ fetch: RemoteFetch, to client: Client) async {
+        let paths = engine.paths
+        do {
+            guard allowsFiles() else { throw RemoteFiles.Problem(RemoteFiles.off) }
+            let file = try await Task.detached { try RemoteFiles.Reader(fetch, paths) }.value
+            engine.log.add(.system, "\(name(client.device!)) fetched \(paths.display(file.url))")
+            client.link.send(RemoteEvent.file(file.info))
+            while let part = try await Task.detached(operation: { try file.next() }).value {
+                guard await client.link.send(part: part) else { return }
+            }
+            client.link.finish(grace: 120)
+        } catch {
+            client.link.send(RemoteEvent.refused(error.localizedDescription))
+            client.link.finish()
+        }
+    }
 
     // MARK: Updates
 

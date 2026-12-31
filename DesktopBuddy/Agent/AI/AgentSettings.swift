@@ -63,6 +63,8 @@ final class AgentSettings {
     var appsEnabled: Bool { didSet { defaults.set(appsEnabled, forKey: "agent.appsEnabled") } }
     /// Lets paired iPhones give tasks and answer questions.
     var remoteEnabled: Bool { didSet { defaults.set(remoteEnabled, forKey: "agent.remoteEnabled") } }
+    /// Lets paired iPhones browse and fetch files.
+    var remoteFiles: Bool { didSet { defaults.set(remoteFiles, forKey: "agent.remoteFiles") } }
     /// Shows Bimo's browser window while it works (otherwise Chrome runs without a window).
     var browserShowsWindow: Bool { didSet { defaults.set(browserShowsWindow, forKey: "agent.browserShowsWindow") } }
 
@@ -82,6 +84,7 @@ final class AgentSettings {
         codingEnabled = defaults.object(forKey: "agent.codingEnabled") as? Bool ?? true
         appsEnabled = defaults.object(forKey: "agent.appsEnabled") as? Bool ?? true
         remoteEnabled = defaults.bool(forKey: "agent.remoteEnabled")
+        remoteFiles = defaults.object(forKey: "agent.remoteFiles") as? Bool ?? true
         browserShowsWindow = defaults.object(forKey: "agent.browserShowsWindow") as? Bool ?? true
     }
 

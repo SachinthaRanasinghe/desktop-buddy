@@ -36,6 +36,7 @@ final class BimoClient {
     private(set) var waiting: [Waiting] = []
     /// Why pairing or the last request did not work, for an alert.
     var problem: String?
+    let files: FileFetcher
     /// The Mac refused this iPhone; trying again is pointless.
     private(set) var isRefused = false
 
@@ -49,12 +50,15 @@ final class BimoClient {
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var nextID = 1
     @ObservationIgnored private var replies: [Int: (UUID?, String?) -> Void] = [:]
+    @ObservationIgnored private var folders: [Int: (RemoteFolder) -> Void] = [:]
     @ObservationIgnored private var watched: UUID?
     /// Waiting requests now on their way.
     @ObservationIgnored private var sending: Set<UUID> = []
     @ObservationIgnored var retryDelays: [Double] = [1, 2, 4, 8, 15]
 
-    init(deviceName: String, pairing: RemotePairing?, savePairing: @escaping (RemotePairing?) -> Bool, cacheURL: URL?) {
+    init(deviceName: String, pairing: RemotePairing?, savePairing: @escaping (RemotePairing?) -> Bool, cacheURL: URL?,
+         filesFolder: URL = FileManager.default.temporaryDirectory.appendingPathComponent("bimo-files")) {
+        files = FileFetcher(folder: filesFolder)
         self.deviceName = deviceName
         self.pairing = pairing
         self.savePairing = savePairing
@@ -94,6 +98,7 @@ final class BimoClient {
         tasks = []; prompts = []; details = [:]; waiting = []; host = nil
         isRefused = false
         failures = 0
+        files.removeAll()
         status = .notPaired
         if let cacheURL { try? FileManager.default.removeItem(at: cacheURL) }
         isPaired = false
@@ -142,6 +147,7 @@ final class BimoClient {
     private func dropReplies() {
         let open = replies.values
         replies = [:]
+        folders = [:]
         sending = []
         open.forEach { $0(nil, "The connection to your Mac was lost. Check the task before you try again.") }
     }
@@ -243,13 +249,17 @@ final class BimoClient {
             attempts.values.forEach { $0.onEnd = { _ in }; $0.cancel() }
             attempts = [:]
             request(.hello(version: Remote.version, device: pairing.device, name: deviceName,
-                           proof: Remote.proof(key: pairing.key, challenge: challenge, device: pairing.device)))
+                           proof: Remote.proof(key: pairing.key, challenge: challenge, device: pairing.device), fetch: nil))
         case .welcome(let mac, let hosts, let newKey):
             welcomed(mac: mac, hosts: hosts, newKey: newKey)
         case .refused(let why): if from === link { refused(why) }
         case .reply(let id, let task, let problem): replies.removeValue(forKey: id)?(task, problem)
         case .state(let state): apply(state)
         case .detail(let detail): details[detail.id] = detail
+        case .folder(let id, let folder):
+            replies[id] = nil
+            folders.removeValue(forKey: id)?(folder)
+        case .file: break   // comes only on a connection of its own
         }
     }
 
@@ -277,6 +287,7 @@ final class BimoClient {
         status = .connected
         if let watched { request(.watch(watched)) }
         sendWaiting()
+        for path in files.takePaused() { fetch(path) }
     }
 
     private func apply(_ state: RemoteState) {
@@ -288,12 +299,14 @@ final class BimoClient {
         save()
     }
 
-    private func request(_ action: RemoteAction, then: ((UUID?, String?) -> Void)? = nil) {
-        guard let link else { then?(nil, "Your Mac is not connected."); return }
+    @discardableResult
+    private func request(_ action: RemoteAction, then: ((UUID?, String?) -> Void)? = nil) -> Int? {
+        guard let link else { then?(nil, "Your Mac is not connected."); return nil }
         let id = nextID
         nextID += 1
         if let then { replies[id] = then }
         link.send(RemoteRequest(id: id, action: action))
+        return id
     }
 
     private func save() {
@@ -344,6 +357,23 @@ final class BimoClient {
 
     private func tell(_ action: RemoteAction) {
         request(action) { [weak self] _, problem in if let problem { self?.problem = problem } }
+    }
+
+    struct FolderProblem: LocalizedError { let errorDescription: String? }
+
+    /// What is in a folder on the Mac; nil for the places to start from.
+    func list(_ path: String?) async throws -> RemoteFolder {
+        try await withCheckedThrowingContinuation { continuation in
+            // Exactly one of the two is called: the reply with a problem, or the folder.
+            let id = request(.list(path)) { _, problem in
+                continuation.resume(throwing: FolderProblem(errorDescription: problem ?? "The Mac did not send this folder."))
+            }
+            if let id { folders[id] = { continuation.resume(returning: $0) } }
+        }
+    }
+
+    func fetch(_ path: String) {
+        files.fetch(path, from: pairing, host: status == .connected ? host : nil, device: deviceName)
     }
 
     #if DEBUG

@@ -72,14 +72,16 @@ struct TaskView: View {
         }
         if !detail.nextSteps.isEmpty { Card("Next steps") { ForEach(detail.nextSteps, id: \.self) { Text("• \($0)").textSelection(.enabled) } } }
         if !detail.outputs.isEmpty {
-            Card("Files on your Mac") {
+            Card("Files") {
                 ForEach(detail.outputs) { file in
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Image(systemName: file.symbol).frame(width: 22).foregroundStyle(Look.blue)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(file.name)
-                            Text(file.place + (file.verified ? "" : " · not checked")).font(.caption).foregroundStyle(.secondary)
-                        }
+                    let note = file.place + (file.verified ? "" : " · not checked")
+                    if file.isFolder {
+                        NavigationLink { FolderView(path: file.path, title: file.name, client: client) } label: { FileLabel(name: file.name, note: note, isFolder: true) }.buttonStyle(.plain)
+                    } else if let size = file.size {
+                        if FileKind(file.name) == .image, size < 12_000_000 { InlineImage(path: file.path, name: file.name, client: client) }
+                        FileRow(path: file.path, name: file.name, note: "\(size.formatted(.byteCount(style: .file))) · \(note)", client: client)
+                    } else {
+                        FileLabel(name: file.name, note: "Not on the Mac any more, or not allowed", isFolder: false).opacity(0.5)
                     }
                 }
             }

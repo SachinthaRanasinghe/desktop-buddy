@@ -20,6 +20,9 @@ final class RemoteLink {
     var onMessage: (Data) -> Void = { _ in }
     var onEnd: (Ending) -> Void = { _ in }
     private var ended = false
+    private var isFinishing = false
+    private var partsOnTheWay = 0
+    private var waiting: CheckedContinuation<Void, Never>?
 
     init(_ connection: NWConnection, limit: Int) {
         self.connection = connection
@@ -70,7 +73,7 @@ final class RemoteLink {
     }
 
     func send(_ message: some Encodable) {
-        guard !ended, let body = try? JSONEncoder().encode(message) else { return }
+        guard !ended, !isFinishing, let body = try? JSONEncoder().encode(message) else { return }
         var frame = withUnsafeBytes(of: UInt32(body.count).bigEndian) { Data($0) }
         frame.append(body)
         connection.send(content: frame, completion: .contentProcessed { [weak self] error in
@@ -79,11 +82,34 @@ final class RemoteLink {
         })
     }
 
-    /// Lets what was sent before go out, then closes.
-    func finish() {
-        connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] _ in
-            MainActor.assumeIsolated { self?.cancel() }
+    /// Sends part of a file. Several parts may be on their way; when there are enough it waits, so a slow network does not
+    /// fill the memory. False when the connection ended.
+    func send(part: Data) async -> Bool {
+        guard !ended, !isFinishing else { return false }
+        var frame = withUnsafeBytes(of: UInt32(part.count).bigEndian) { Data($0) }
+        frame.append(part)
+        partsOnTheWay += 1
+        connection.send(content: frame, completion: .contentProcessed { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.partsOnTheWay -= 1
+                self?.goOn()
+            }
         })
+        while partsOnTheWay >= 8, !ended { await withCheckedContinuation { waiting = $0 } }
+        return !ended
+    }
+
+    private func goOn() {
+        let next = waiting
+        waiting = nil
+        next?.resume()
+    }
+
+    /// Nothing more will be said. The other side hangs up when it has read everything: closing here would throw away
+    /// what is still on its way, which on a real network is nearly all of it. `grace` is for a side that has gone silent.
+    func finish(grace: TimeInterval = 20) {
+        isFinishing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + grace) { self.cancel() }
     }
 
     func cancel() { end(.closed) }
@@ -99,7 +125,7 @@ final class RemoteLink {
                     MainActor.assumeIsolated {
                         guard !self.ended else { return }
                         guard let body, body.count == length else { self.end(error.map(Self.ending) ?? .closed); return }
-                        self.onMessage(body)
+                        if !self.isFinishing { self.onMessage(body) }
                         if !self.ended { self.receive() }
                     }
                 }
@@ -112,6 +138,7 @@ final class RemoteLink {
         ended = true
         connection.stateUpdateHandler = nil
         connection.cancel()
+        goOn()
         let onEnd = onEnd
         self.onReady = {}; self.onMessage = { _ in }; self.onEnd = { _ in }
         onEnd(ending)

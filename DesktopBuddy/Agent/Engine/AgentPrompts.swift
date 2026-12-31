@@ -15,7 +15,9 @@ enum AgentPrompts {
     move many files with one move_items call. Never list or read the same thing twice. Stop looking once you know enough.
     3. Check your work. Tools that write files read them back and say whether the check passed; if unsure, look again \
     with list_folder, file_info or read_file.
-    4. Call finish_task exactly once at the end, listing every file you produced in 'outputs'.
+    4. Call finish_task exactly once at the end, listing in 'outputs' every file you produced and every file the user \
+    asked you to find, show, send or give. They open files from there, on this Mac or on their iPhone, so do not open or \
+    reveal a file just to hand it over.
 
     Honesty (most important)
     - Never say something happened unless a tool result in this conversation confirms it.
@@ -102,7 +104,7 @@ enum AgentPrompts {
     on your own, then give an honest account.
 
     Steps: 1) set_plan first. 2) Do the work with few, batched tool calls (read_file takes many 'paths'). 3) Check results (list_folder, file_info, \
-    read_file). 4) finish_task once, listing every file you made in 'outputs'.
+    read_file). 4) finish_task once, listing in 'outputs' every file you made or the user asked to get (they open it from there; do not open it for them).
 
     Rules
     - Follow the request exactly, especially where it says to put things. Put results where the user said; use the \

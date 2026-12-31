@@ -65,6 +65,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSCameraUsageDescription: "To scan the pairing code shown by Bimo on your Mac."
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "To connect to Bimo on your Mac when both are on the same network."
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "To save pictures and videos from your Mac to Photos when you choose Save."
         INFOPLIST_KEY_NSFaceIDUsageDescription: "To make sure it is you before Bimo does something risky, such as deleting or sending."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   DesktopBuddyTests:
@@ -74,6 +75,7 @@ targets:
       - path: Tests/DesktopBuddyTests
       # The iPhone's connection logic, tested against the real Mac side.
       - path: BimoMobile/BimoClient.swift
+      - path: BimoMobile/FileFetcher.swift
     dependencies:
       - target: DesktopBuddy
     settings:

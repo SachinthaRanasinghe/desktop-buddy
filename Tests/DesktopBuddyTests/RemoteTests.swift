@@ -14,6 +14,8 @@ private final class RemotePair {
     var macKeys = ""
     let cache = FileManager.default.temporaryDirectory.appendingPathComponent("bimo-phone-\(UUID().uuidString).json")
 
+    let filesFolder = FileManager.default.temporaryDirectory.appendingPathComponent("bimo-files-\(UUID().uuidString)")
+
     init(script: [ScriptedProvider.Step] = [], canStoreKeys: Bool = true) throws {
         box = try AgentSandbox(script: script, autoAnswer: false)
         var save: (String) -> Bool = { _ in false }
@@ -27,7 +29,7 @@ private final class RemotePair {
 
     /// The app as after a restart: only what it stored is left.
     func newPhone() -> BimoClient {
-        let client = BimoClient(deviceName: "Test iPhone", pairing: stored, savePairing: { [weak self] in self?.stored = $0; return true }, cacheURL: cache)
+        let client = BimoClient(deviceName: "Test iPhone", pairing: stored, savePairing: { [weak self] in self?.stored = $0; return true }, cacheURL: cache, filesFolder: filesFolder)
         client.retryDelays = [0.1]
         return client
     }
@@ -45,7 +47,7 @@ private final class RemotePair {
         return await waitFor { self.phone.status == .connected && self.host.connected.count == 1 }
     }
 
-    func end() { phone.stop(); host.stop(); try? FileManager.default.removeItem(at: cache) }
+    func end() { phone.stop(); host.stop(); try? FileManager.default.removeItem(at: cache); try? FileManager.default.removeItem(at: filesFolder) }
 }
 
 @MainActor
@@ -188,7 +190,7 @@ private final class RemotePair {
         // Wrong proof, for instance one recorded earlier.
         let replay = connect()
         #expect(await waitFor { !replay.1().isEmpty })
-        replay.0.send(RemoteRequest(id: 1, action: .hello(version: 1, device: mine.device, name: "x", proof: Remote.proof(key: mine.key, challenge: Data([1]), device: mine.device))))
+        replay.0.send(RemoteRequest(id: 1, action: .hello(version: Remote.version, device: mine.device, name: "x", proof: Remote.proof(key: mine.key, challenge: Data([1]), device: mine.device), fetch: nil)))
         #expect(await waitFor { replay.1().contains { if case .refused = $0 { true } else { false } } })
         // Far too long before saying who it is.
         let big = connect()
@@ -259,6 +261,147 @@ private final class RemotePair {
         other.cancel()
         #expect(await waitFor { host.status == .ready && host.pairing?.port == port })
         host.stop()
+    }
+
+    // MARK: Files
+
+    private func path(_ pair: RemotePair, _ name: String) -> String { pair.box.homePath + "/" + name }
+
+    private func fetched(_ pair: RemotePair, _ name: String) async -> FileFetcher.State? {
+        pair.phone.fetch(path(pair, name))
+        _ = await waitFor({ if case .loading? = pair.phone.files.states[path(pair, name)] { false } else { true } }, timeout: 20)
+        return pair.phone.files.states[path(pair, name)]
+    }
+
+    @Test func browsesFoldersWithoutSecrets() async throws {
+        let pair = try RemotePair(); defer { pair.end() }
+        for name in ["Downloads/a.pdf", "Downloads/.hidden", "Downloads/.env", "Downloads/server.pem", "Downloads/Sub/b.txt", ".ssh/id_rsa", "Library/x.txt"] { try pair.box.file(name) }
+        try FileManager.default.createSymbolicLink(atPath: path(pair, "Downloads/link"), withDestinationPath: path(pair, ".ssh"))
+        #expect(await pair.pair())
+        let places = try await pair.phone.list(nil)
+        #expect(places.items.map(\.name) == ["Downloads"])
+        let downloads = try await pair.phone.list(places.items[0].path)
+        #expect(Set(downloads.items.map(\.name)) == ["a.pdf", "Sub"] && downloads.place == "~/Downloads")
+        for bad in [path(pair, ".ssh"), path(pair, "Library"), "/etc", path(pair, "Downloads/link"), path(pair, "Downloads/../.ssh"), path(pair, "Nothing"), "Downloads"] {
+            await #expect(throws: (any Error).self) { try await pair.phone.list(bad) }
+        }
+        // The connection is fine after all these refusals.
+        #expect(pair.phone.status == .connected)
+        pair.host.allowsFiles = { false }
+        await #expect(throws: (any Error).self) { try await pair.phone.list(nil) }
+        #expect(await fetched(pair, "Downloads/a.pdf") == .failed(RemoteFiles.off))
+    }
+
+    @Test func bringsAFileExactlyAndOnlyOnce() async throws {
+        let pair = try RemotePair(); defer { pair.end() }
+        try pair.box.file("Downloads/empty.txt", "")
+        let big = Data((0..<5_000_003).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 9) }), url = URL(fileURLWithPath: path(pair, "Downloads/video.mov"))
+        try big.write(to: url)
+        #expect(await pair.pair())
+        guard case .ready(let copy)? = await fetched(pair, "Downloads/video.mov") else { Issue.record("not fetched: \(String(describing: pair.phone.files.states))"); return }
+        #expect(copy.lastPathComponent == "video.mov")
+        #expect(try Data(contentsOf: copy) == big)
+        guard case .ready(let empty)? = await fetched(pair, "Downloads/empty.txt") else { Issue.record("empty file not fetched"); return }
+        #expect(try Data(contentsOf: empty).isEmpty)
+
+        // Unchanged: the copy on the iPhone is used (it is marked here to tell).
+        let handle = try FileHandle(forWritingTo: copy)
+        try handle.write(contentsOf: Data([9, 9, 9])); try handle.close()
+        #expect(await fetched(pair, "Downloads/video.mov") == .ready(copy))
+        #expect(try Data(contentsOf: copy).prefix(3) == Data([9, 9, 9]))
+        // Changed on the Mac: sent again.
+        try Data("new".utf8).write(to: url)
+        #expect(await fetched(pair, "Downloads/video.mov") == .ready(copy))
+        #expect(try Data(contentsOf: copy) == Data("new".utf8))
+        // Mac away: the last copy still opens.
+        pair.host.stop()
+        #expect(await waitFor { pair.phone.status != .connected })
+        #expect(await fetched(pair, "Downloads/video.mov") == .ready(copy))
+        #expect(pair.box.engine.log.recent.contains { $0.message.contains("fetched ~/Downloads/video.mov") })
+    }
+
+    @Test func goesOnWhereADownloadStopped() async throws {
+        let pair = try RemotePair(); defer { pair.end() }
+        let big = Data((0..<40_000_000).map { UInt8(truncatingIfNeeded: $0 >> 7) })
+        try big.write(to: { let u = URL(fileURLWithPath: path(pair, "Downloads/big.bin")); try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); return u }())
+        #expect(await pair.pair())
+        let name = path(pair, "Downloads/big.bin")
+        pair.phone.fetch(name)
+        #expect(await waitFor { if case .loading(let done)? = pair.phone.files.states[name] { done > 0.1 } else { false } })
+        pair.phone.files.pauseAll()
+        let part = try #require(FileManager.default.enumerator(at: pair.filesFolder, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL }.first { $0.lastPathComponent == "part" })
+        let before = try Data(contentsOf: part).count
+        #expect(before > 0 && before < big.count)
+        let info = try RemoteFiles.Reader(RemoteFetch(path: name), pair.box.engine.paths).info
+        #expect(try RemoteFiles.Reader(RemoteFetch(path: name, offset: Int64(before), stamp: info.stamp), pair.box.engine.paths).info.offset == Int64(before))
+        #expect(try RemoteFiles.Reader(RemoteFetch(path: name, offset: Int64(before), stamp: "other"), pair.box.engine.paths).info.offset == 0)
+        guard case .ready(let copy)? = await fetched(pair, "Downloads/big.bin") else { Issue.record("not finished"); return }
+        #expect(try Data(contentsOf: copy) == big)
+        // Paused by leaving the app: goes on by itself when it is back.
+        pair.phone.files.removeAll()
+        pair.phone.fetch(name)
+        #expect(await waitFor { if case .loading(let done)? = pair.phone.files.states[name] { done > 0.1 } else { false } })
+        pair.phone.stop()
+        pair.phone.files.pauseAll()
+        pair.phone.start()
+        #expect(await waitFor({ if case .ready? = pair.phone.files.states[name] { true } else { false } }, timeout: 20))
+        #expect(try Data(contentsOf: copy) == big)
+        // A big file does not hold up the rest.
+        #expect(pair.phone.status == .connected)
+    }
+
+    @Test func refusesFilesItMustNotSend() async throws {
+        let pair = try RemotePair(); defer { pair.end() }
+        for name in [".ssh/id_rsa", "Downloads/.env", "Projects/x/.git/config", "Library/secret.txt", "Downloads/key.pem", "Downloads/ok.txt"] { try pair.box.file(name) }
+        try FileManager.default.createSymbolicLink(atPath: path(pair, "Downloads/nice.txt"), withDestinationPath: "/etc/hosts")
+        mkfifo(path(pair, "Downloads/pipe"), 0o600)
+        #expect(await pair.pair())
+        for name in [".ssh/id_rsa", "Downloads/.env", "Projects/x/.git/config", "Library/secret.txt", "Downloads/key.pem", "Downloads/nice.txt", "Downloads/pipe", "Downloads", "Downloads/none.txt", "../../../../etc/hosts"] {
+            let state = await fetched(pair, name)
+            #expect({ if case .failed? = state { true } else { false } }(), "\(name): \(String(describing: state))")
+        }
+        if case .ready? = await fetched(pair, "Downloads/ok.txt") {} else { Issue.record("a normal file must work") }
+        #expect(FileFetcher.safe("../../a.txt") == "a.txt" && FileFetcher.safe("..") == "File" && FileFetcher.safe("note") == "File note")
+    }
+
+    /// On a real network the last bytes are still on their way when the Mac has handed them over. If it hung up then, they
+    /// would be lost. (Seen on an iPhone: every download failed. Two ends on one Mac are too fast to show it.)
+    @Test func theMacLeavesHangingUpToThePhone() async throws {
+        let pair = try RemotePair(); defer { pair.end() }
+        try pair.box.file("Downloads/a.txt", "hello")
+        #expect(await pair.pair())
+        let mine = try #require(pair.stored)
+        for (name, answer) in [("Downloads/a.txt", 3), ("Downloads/none.txt", 2)] {
+            let link = RemoteLink(NWConnection(host: "127.0.0.1", port: .init(rawValue: mine.port)!, using: RemoteLink.parameters(keys: [(mine.device, mine.key)])), limit: 100_000)
+            var messages = 0, ended = false
+            link.onMessage = { data in
+                messages += 1
+                guard case .challenge(let challenge)? = try? JSONDecoder().decode(RemoteEvent.self, from: data) else { return }
+                link.send(RemoteRequest(id: 1, action: .hello(version: Remote.version, device: mine.device, name: "x",
+                                                              proof: Remote.proof(key: mine.key, challenge: challenge, device: mine.device), fetch: RemoteFetch(path: path(pair, name)))))
+            }
+            link.onEnd = { _ in ended = true }
+            link.start()
+            #expect(await waitFor { messages == answer })   // challenge, then the file and its bytes, or the refusal
+            try await Task.sleep(for: .milliseconds(600))
+            #expect(!ended, "\(name)")
+            link.cancel()
+        }
+    }
+
+    /// "Find the QR code and give it to me": the file is in the result and can be opened.
+    @Test func aFoundFileCanBeOpenedFromTheResult() async throws {
+        let pair = try RemotePair(script: [ScriptedProvider.call("finish_task", ["outcome": "completed", "summary": "Here it is.", "outputs": ["~/Downloads/IMG_1.heic"]])]); defer { pair.end() }
+        try pair.box.file("Downloads/IMG_1.heic", "picture")
+        #expect(await pair.pair())
+        pair.phone.give("Find the QR code and give it to me")
+        #expect(await waitFor { pair.phone.tasks.first?.status == .completed })
+        let id = pair.phone.tasks[0].id
+        pair.phone.watch(id)
+        #expect(await waitFor { pair.phone.details[id]?.result != nil })
+        let file = try #require(pair.phone.details[id]?.outputs.first { $0.name == "IMG_1.heic" })
+        #expect(file.size == 7 && !file.isFolder)
+        if case .ready(let copy)? = await fetched(pair, "Downloads/IMG_1.heic") { #expect(try Data(contentsOf: copy) == Data("picture".utf8)) } else { Issue.record("not fetched") }
     }
 
     @Test func codesAndAddresses() {

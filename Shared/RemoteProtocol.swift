@@ -4,7 +4,7 @@ import Foundation
 /// What Bimo on the Mac and the iPhone app say to each other. Compiled into both.
 enum Remote {
     /// Raised when old and new apps can no longer understand each other.
-    static let version = 1
+    static let version = 2
     static let defaultPort: UInt16 = 47133
 
     static func newKey() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
@@ -54,7 +54,8 @@ struct RemoteRequest: Codable {
 }
 
 enum RemoteAction: Codable, Equatable {
-    case hello(version: Int, device: UUID, name: String, proof: Data)
+    /// With `fetch`, this connection only brings one file, so a big one does not hold up everything else.
+    case hello(version: Int, device: UUID, name: String, proof: Data, fetch: RemoteFetch?)
     /// The new key from `welcome` is stored; the one from the QR code can go.
     case keySaved
     /// `id` is made on the iPhone, so a request sent twice after a lost connection starts one task.
@@ -65,6 +66,15 @@ enum RemoteAction: Codable, Equatable {
     case resume(UUID)
     /// Keep sending the details of this task; nil to stop.
     case watch(UUID?)
+    /// What is in a folder; nil for the places to start from.
+    case list(String?)
+}
+
+/// `offset` and `stamp` continue a download that broke off, if the file is still the same.
+struct RemoteFetch: Codable, Equatable {
+    var path: String
+    var offset: Int64 = 0
+    var stamp: String?
 }
 
 /// "Always allow" is left out on purpose: lasting permissions are given only at the Mac.
@@ -81,6 +91,34 @@ enum RemoteEvent: Codable, Equatable {
     case reply(id: Int, task: UUID?, problem: String?)
     case state(RemoteState)
     case detail(RemoteDetail)
+    case folder(id: Int, RemoteFolder)
+    /// The answer to `fetch`. The file's bytes from `offset` on follow, as plain data.
+    case file(RemoteFileInfo)
+}
+
+nonisolated struct RemoteFolder: Codable, Equatable, Sendable {
+    var name: String
+    var place: String
+    var items: [RemoteFile]
+    /// Items left out because there are too many.
+    var more = 0
+}
+
+nonisolated struct RemoteFile: Codable, Equatable, Identifiable, Hashable, Sendable {
+    var path: String
+    var name: String
+    var isFolder: Bool
+    var size: Int64
+    var modified: Date
+    var id: String { path }
+}
+
+nonisolated struct RemoteFileInfo: Codable, Equatable, Sendable {
+    var name: String
+    var size: Int64
+    /// Changes when the file does.
+    var stamp: String
+    var offset: Int64
 }
 
 /// The first one after `welcome` holds all recent tasks, later ones only those that changed.
@@ -132,6 +170,10 @@ struct RemoteDetail: Codable, Equatable, Identifiable {
         var place: String
         var symbol: String
         var verified: Bool
+        var path: String
+        var isFolder: Bool
+        /// Nil when it is gone or cannot be sent.
+        var size: Int64?
     }
     var id: UUID
     var request: String

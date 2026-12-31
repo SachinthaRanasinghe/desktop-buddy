@@ -52,7 +52,8 @@ struct FinishTaskTool: AgentTool {
     let description = """
     End the task and hand over your account of it. Call exactly once, as your last action. Be honest: \
     use "completed" only if everything asked for was done and checked; "partial" if some of it was done; "failed" if \
-    nothing useful was achieved. List every file you produced in 'outputs'. Bimo will check each one on disk; claims \
+    nothing useful was achieved. List every file you produced, and every file the user asked you to find or give them, in 'outputs': that is how they \
+    receive it, also on their iPhone. Bimo will check each one on disk; claims \
     that do not check out downgrade the result.
     """
     var schema: JSONValue {
@@ -62,7 +63,7 @@ struct FinishTaskTool: AgentTool {
             "decisions": Schema.array(["type": "string"], "Important choices you made and why."),
             "next_steps": Schema.array(["type": "string"], "What remains, or what the user could do next."),
             "needs_user_input": Schema.boolean("True if you need an answer or a decision from the user."),
-            "outputs": Schema.array(["type": "string"], "Absolute or ~/ paths of every file or folder you produced."),
+            "outputs": Schema.array(["type": "string"], "Absolute or ~/ paths of every file or folder you produced or the user asked to get."),
         ], required: ["outcome", "summary"])
     }
     func summary(_ input: ToolInput, _ context: ToolContext) -> String { "Finish and report" }

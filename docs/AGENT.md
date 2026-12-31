@@ -175,7 +175,7 @@ Bimo's AI gives the work to Claude Code, runs the result, looks at it, and sends
 
 **Honest results.** If the last command failed, or a page last opened with errors, the task cannot count as completed. Changed code goes back to "not run or tested".
 
-## iPhone app (remote, phase 1)
+## iPhone app (remote, phases 1 and 2)
 
 `BimoMobile/` is an iPhone app that gives tasks to this Mac, follows them and answers questions. It has no AI and runs nothing itself. Off by default: Settings, iPhone.
 
@@ -192,7 +192,9 @@ BimoMobile (BimoClient) ⇄ RemoteLink (TLS) ⇄ RemoteHost → AgentEngine + Pe
 - **Addresses.** `<name>.local`, the network address and the Tailscale address (100.64.0.0/10) are tried at the same time. The Mac sends its current addresses on every connection.
 - **Tasks given offline** wait on the iPhone and are sent when the app is open and the Mac answers. Each has an id, so one sent twice starts one task.
 - **Sleep.** While the app is open the Mac does not idle-sleep. A sleeping Mac cannot be reached.
-- **Not yet:** files, follow-up messages, voice, notifications, pushing to GitHub.
+- **Files** (`RemoteFiles`, `FileFetcher`). The iPhone browses the home folder and fetches files, read only. The same path rules as for Bimo apply after links are followed (no credentials, no `~/Library`), and hidden items are left out. Each file comes over its own connection, continues after a break if it has not changed, and is not sent again if it is already there. Copies on the iPhone are deleted after 3 days. Every fetch is in the activity log. Settings, iPhone has a switch for it.
+- **Results.** `finish_task` lists files the user asked to get in `outputs`; the iPhone shows pictures in the result and opens the others on a tap.
+- **Not yet:** follow-up messages, voice, notifications, pushing to GitHub.
 
 Build it with the `BimoMobile` scheme. With a free Apple account it runs for 7 days per install. `RemoteTests` run the iPhone's connection code against the real Mac side. Screens without an iPhone: build for Mac Catalyst and run with `BIMO_EXAMPLE=home BIMO_SHOT=/path.png`.
 
