@@ -305,3 +305,170 @@ import Testing
         #expect(input.coerced(to: schema) == input)   // 'name' is a string field, so it stays text
     }
 }
+
+/// Found on 2026-12-31: on an 8 GB Mac one answer took 15 minutes and the whole Mac stuttered.
+@MainActor @Suite(.serialized) struct LocalModelSpeedTests {
+    private static let gb = 1_073_741_824
+    private let installed = ["qwen3.5:4b": 4 * gb, "qwen3.5:2b": 2 * gb, "qwen3.5:1b": gb, "other:1b": gb]
+
+    @Test func aModelThatDoesNotFitGivesWayToASmallerOneOfItsFamily() {
+        func pick(_ free: Double) -> String? { OllamaProvider.modelThatFits("qwen3.5:4b", installed: installed, free: Int(free * Double(Self.gb))) }
+        #expect(pick(2.9) == "qwen3.5:4b")
+        #expect(pick(1.8) == "qwen3.5:2b")
+        #expect(pick(0.8) == "qwen3.5:1b")
+        #expect(pick(0.3) == nil)
+        // A model Ollama does not know is left to Ollama's own error message.
+        #expect(OllamaProvider.modelThatFits("missing", installed: installed, free: 0) == "missing")
+        #expect((OllamaProvider.freeMemory() ?? 0) > 0)
+    }
+
+    @Test func onceFullTheConversationOnlyGrowsAtTheEndForSeveralSteps() {
+        var view: [AIMessage] = [.user("THE TASK")], rewrites = 0, steps = 0
+        for i in 0..<60 {
+            view.append(AIMessage(role: .assistant, text: nil, toolCalls: [AIToolCall(id: "c\(i)", name: "read_file", input: ["path": .string("~/\(i).txt")])]))
+            view.append(AIMessage(role: .user, toolResults: [AIToolResult(toolCallID: "c\(i)", content: String(repeating: "word ", count: 120), isError: false)]))
+            let fitted = ContextFitter.fit(view, contextTokens: 8_000, system: "s", tools: [])
+            steps += 1
+            if fitted != view { rewrites += 1 }
+            #expect(fitted.first?.text == "THE TASK")
+            #expect(fitted.reduce(0) { $0 + ContextFitter.estimate($1) } <= 8_000 * 9 / 10 - 4_096)
+            view = fitted
+        }
+        #expect(rewrites > 0 && rewrites * 3 <= steps, "\(rewrites) rewrites in \(steps) steps")
+    }
+
+    private final class Local: AIProvider {
+        let id: String, displayName: String
+        var isLocal: Bool { true }
+        var calls = 0, released = 0
+        var ready: () throws -> AIProvider? = { nil }
+        var answer: AIProvider?
+        init(_ id: String) { self.id = id; displayName = id }
+        func readyForWork() async throws -> AIProvider { try ready() ?? self }
+        func complete(_ request: AIRequest) async throws -> AIResponse {
+            calls += 1
+            guard let answer else { throw AIError.timedOut("too slow") }
+            return try await answer.complete(request)
+        }
+        func release() { released += 1 }
+    }
+
+    @Test func aLocalTimeoutIsNotRepeatedRightAway() async throws {
+        let box = try AgentSandbox(script: []), slow = Local("slow")
+        box.engine.makeProvider = { slow }
+        let task = try await box.run("Think")
+        #expect(slow.calls == 1)
+        #expect(task.status == .interrupted && task.retryAt != nil)
+        #expect(task.statusDetail?.contains("too slow") == true)
+    }
+
+    @Test func withoutMemoryTheModelIsNotEvenLoaded() async throws {
+        let box = try AgentSandbox(script: []), big = Local("big")
+        big.ready = { throw AIError.lowMemory("Close some apps") }
+        box.engine.makeProvider = { big }
+        let task = try await box.run("Think")
+        #expect(big.calls == 0)
+        #expect(task.status == .interrupted && task.retryAt != nil)
+        #expect(task.statusDetail?.contains("Close some apps") == true)
+    }
+
+    @Test func theLighterModelDoesTheTaskAndIsNamed() async throws {
+        let box = try AgentSandbox(script: [
+            ScriptedProvider.call("set_plan", ["understanding": "x", "steps": ["x"]]),
+            ScriptedProvider.call("finish_task", ["outcome": "completed", "summary": "Done.", "outputs": []])])
+        let big = Local("big"), light = Local("light")
+        light.answer = box.provider
+        big.ready = { light }
+        box.engine.makeProvider = { big }
+        let task = try await box.run("Think")
+        #expect(task.status == .completed && task.providerName == "light")
+        #expect(big.calls == 0 && light.calls == 2 && light.released == 1)
+    }
+}
+
+/// Found on 2026-12-31: 32 requests for one task used up a free online model's limits, and refused requests were sent again at once.
+@MainActor @Suite(.serialized) struct FreeOnlineModelTests {
+    private func limited(_ body: String) -> AIError { .http(status: 429, body: body) }
+    private let perDay = #"{"error":{"message":"Rate limit exceeded: free-models-per-day. Add 10 credits","metadata":{"headers":{"X-RateLimit-Limit":"50","X-RateLimit-Reset":"RESET"}}}}"#
+
+    @Test func rateLimitAnswersAreUnderstood() throws {
+        let minute = try #require(limited(#"{"message":"free-models-per-min.","headers":{"X-RateLimit-Reset":"1798709940000"}}"#).rateLimit)
+        #expect(!minute.daily && minute.reset == Date(timeIntervalSince1970: 1_798_709_940))
+        let google = try #require(limited(#"[{"error":{"message":"Quota exceeded","details":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"},{"retryDelay": "23s"}]}}]"#).rateLimit)
+        let wait = try #require(google.reset).timeIntervalSinceNow
+        #expect(!google.daily && abs(wait - 23) < 2)
+        let googleDay = try #require(limited(#"{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier","retryDelay":"9s"}"#).rateLimit)
+        #expect(googleDay.daily && googleDay.reset == nil)
+        #expect(AIError.http(status: 500, body: "per day").rateLimit == nil)
+    }
+
+    @Test func aUsedUpDayIsNotAskedAgainUntilItsReset() async throws {
+        let reset = Date(timeIntervalSince1970: (Date.now.timeIntervalSince1970 + 36_000).rounded())
+        let error = limited(perDay.replacingOccurrences(of: "RESET", with: String(Int(reset.timeIntervalSince1970) * 1000)))
+        let box = try AgentSandbox(script: [{ _ in throw error }])
+        let task = try await box.run("Think")
+        #expect(box.provider.requests.count == 1)
+        #expect(task.status == .interrupted && task.retryAt == reset)
+        #expect(task.statusDetail?.contains("used up") == true && task.statusDetail?.contains("{") == false)
+
+        let unknown = try AgentSandbox(script: [{ _ in throw AIError.http(status: 429, body: "Quota exceeded: requests per day") }])
+        #expect(try await unknown.run("Think").status == .paused)
+    }
+
+    @Test func manyFilesAreReadInOneCallAndListingsAreNotRepeated() async throws {
+        let list = ScriptedProvider.call("list_folder", ["path": "~/P"])
+        let box = try AgentSandbox(script: [list, list,
+            { r in
+                #expect(r.messages.last?.toolResults.first?.content.contains("already ran") == true)
+                return try ScriptedProvider.call("read_file", ["paths": ["~/P/a.md", "~/P/missing.md", "~/P/b.md"]])(r)
+            },
+            { r in
+                let text = r.messages.last?.toolResults.first?.content ?? ""
+                #expect(text.contains("alpha") && text.contains("beta") && text.contains("missing.md is not a file"))
+                #expect(r.messages.last?.toolResults.first?.isError == false)
+                return try ScriptedProvider.call("finish_task", ["outcome": "completed", "summary": "Done.", "outputs": []])(r)
+            }])
+        try box.file("P/a.md", "alpha"); try box.file("P/b.md", "beta")
+        let task = try await box.run("Read")
+        #expect(task.status == .completed && task.steps.filter { $0.tool == "list_folder" }.count == 1)
+    }
+
+    @Test func aBigFirstFolderDoesNotHideTheOthers() async throws {
+        let box = try AgentSandbox(script: [
+            ScriptedProvider.call("list_folder", ["path": "~/P", "depth": 2, "max_entries": 40]),
+            { r in
+                let text = r.messages.last?.toolResults.first?.content ?? ""
+                for name in ["a/", "b/", "c/"] { #expect(text.contains("\n\(name)"), "\(name) is missing") }
+                #expect(text.contains("more in ") && text.contains("list cut short"))
+                return try ScriptedProvider.call("finish_task", ["outcome": "completed", "summary": "x", "outputs": []])(r)
+            }])
+        for i in 0..<60 { try box.file("P/a/\(i).txt") }
+        try box.file("P/b/x.txt"); try box.file("P/c/y.txt")
+        _ = try await box.run("List")
+    }
+
+    @Test func aBatchCannotReadAFileThatIsNotAllowed() async throws {
+        let box = try AgentSandbox(script: [
+            ScriptedProvider.call("read_file", ["paths": ["~/P/a.md", "~/Secret/b.md"]]),
+            { r in
+                #expect(r.messages.last?.toolResults.first?.isError == true)
+                #expect(r.messages.last?.toolResults.first?.content.contains("beta") == false)
+                return try ScriptedProvider.call("finish_task", ["outcome": "failed", "summary": "x", "outputs": []])(r)
+            }])
+        box.decide = { $0.requests.contains { $0.scope.contains("Secret") } ? .deny : .allowForTask }
+        try box.file("P/a.md", "alpha"); try box.file("Secret/b.md", "beta")
+        _ = try await box.run("Read")
+    }
+
+    @Test func geminiGetsItsToolCallSignatureBack() throws {
+        let provider = OpenAICompatibleProvider(apiKey: "k", model: "m", baseURL: URL(string: "https://generativelanguage.googleapis.com/v1beta/openai/")!)
+        let answer = try JSONValue.parse(#"{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"c1","type":"function","extra_content":{"google":{"thought_signature":"SIG"}},"function":{"name":"recall","arguments":"{}"}}]}}]}"#)
+        let message = try OpenAICompatibleProvider.parse(answer, providerID: provider.id).message
+        func sent(_ m: AIMessage) -> JSONValue? {
+            provider.requestBody(for: AIRequest(system: "s", messages: [m], tools: []))["messages"]?.arrayValue?.last?["tool_calls"]?.arrayValue?.first
+        }
+        #expect(sent(message)?["extra_content"]?["google"]?["thought_signature"]?.stringValue == "SIG")
+        var other = message; other.providerID = "someone-else"
+        #expect(sent(other) != nil && sent(other)?["extra_content"] == nil)
+    }
+}

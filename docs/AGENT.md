@@ -36,6 +36,8 @@ The default provider is a model running on this Mac through [Ollama](https://oll
   2. Only then does it drop the oldest exchanges.
   3. The task itself is never shortened. The saved conversation is never changed; only the copy sent to the model is.
   4. Page reads are also smaller (3,500 characters).
+  5. Once something has to go, about 30% is freed at once. The model keeps what it has read in a cache, and any change to earlier text makes it read everything again (about 45 seconds on an 8 GB M1, instead of 1).
+- **Free memory first.** A model that does not fit makes macOS swap, and the whole Mac stutters. Before a task, about 70% of the model's size must be free (2.6 GB for qwen3.5:4b). Otherwise Bimo uses the largest smaller model of the same family that is installed and fits, and says so in the activity log and the task. If none fits, the task waits and is tried again later. The model is not loaded.
 - **Guards for small models.** These are enforced in code, not left to the prompt:
   - Inside Bimo's workspace, only the task's own output folder can be written to. The first message lists the places the user named and asks for plain file names.
   - A list sent as JSON text is turned into a real list.
@@ -53,7 +55,7 @@ The engine knows nothing about providers. Tools know nothing about AI. A new pro
 
 - **Journal.** Each tool call is saved as `started` before it runs and updated after it. The conversation is saved after every turn, separately from the task.
 - **Recovery.** At launch, tasks that were running become `interrupted`. On resume, every unanswered tool call is answered from the journal. A step that was `started` but never finished is checked on disk by the tool's `alreadyDone` check (for example: is the file gone from its source and present at its destination?), so nothing important is repeated.
-- **Errors.** Rate limits, server errors and network failures are retried 3 times with backoff, then the task becomes `interrupted` and is tried again by itself after 1, 5, 15, 30 and 60 minutes (sooner when the internet returns or the Mac wakes; not while offline, unless the model is local). After that Bimo says it stopped trying. Stop All ends the waiting too. Tasks interrupted by a crash or by quitting wait for you to press Resume. Bad keys and other permanent errors pause the task with the provider's message.
+- **Errors.** Rate limits, server errors and network failures are retried 3 times with backoff (a local model that gave no answer in 10 minutes is not asked again right away), then the task becomes `interrupted` and is tried again by itself after 1, 5, 15, 30 and 60 minutes (sooner when the internet returns or the Mac wakes; not while offline, unless the model is local). After that Bimo says it stopped trying. Stop All ends the waiting too. Tasks interrupted by a crash or by quitting wait for you to press Resume. Rate limits wait for the time the service names; when a daily limit is used up, the task stops at once and continues after the reset. Bad keys and other permanent errors pause the task with the provider's message.
 - **Budget.** Each task has a maximum number of tool calls and tokens. At the limit it pauses; Resume grants another allowance.
 
 - **Low memory.** If macOS reports critical memory pressure for about a minute while a local model works, the task is stopped and tried again later. On Macs with 16 GB or less, the model is unloaded when the queue is empty.

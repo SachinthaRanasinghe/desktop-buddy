@@ -27,11 +27,52 @@ final class OllamaProvider: AIProvider {
     var contextLimit: Int? { contextTokens }
     var isLocal: Bool { true }
 
-    /// Takes the model out of memory. On Macs with 16 GB or less it would otherwise keep about 4 GB for 20 more minutes.
+    /// Takes the model out of memory. On Macs with 16 GB or less it would otherwise keep about 4 GB for a few more minutes.
     func release() {
         guard ProcessInfo.processInfo.physicalMemory <= 17_179_869_184 else { return }
         let url = baseURL.appendingPathComponent("api/generate"), body: JSONValue = ["model": .string(model), "keep_alive": 0], session = session
         Task { _ = try? await AIHTTP.post(url, headers: [:], body: body, timeout: 30, session: session) }
+    }
+
+    /// A model that does not fit in free memory makes macOS swap: one answer then takes 15 minutes instead of one, and
+    /// the whole Mac stutters. So use a smaller installed model of the same family instead, or wait for memory.
+    func readyForWork() async throws -> AIProvider {
+        async let installedNow = OllamaClient.models(at: "api/tags", baseURL: baseURL)
+        async let loadedNow = OllamaClient.models(at: "api/ps", baseURL: baseURL)
+        // Ollama not running or the model missing: the first request explains that.
+        guard let installed = await installedNow, let size = installed[model],
+              await loadedNow?[model] == nil, let free = Self.freeMemory() else { return self }
+        guard let choice = Self.modelThatFits(model, installed: installed, free: free) else {
+            let gb = { (bytes: Double) in String(format: "%.1f GB", bytes / 1_073_741_824) }
+            throw AIError.lowMemory("The local AI model needs about \(gb(Double(size) * Self.freeShare)) of free memory and your Mac has \(gb(Double(free))). Close some apps or browser tabs, or choose a smaller model in Settings.")
+        }
+        guard choice != model else { return self }
+        return OllamaProvider(model: choice, baseURL: baseURL, contextTokens: contextTokens, think: think, session: session)
+    }
+
+    /// Share of a model's size that must be free. Measured on an 8 GB M1 with qwen3.5:4b (4 GB): reliable from
+    /// 2.6 GB, loses its prompt cache below that and can be stuck for 15 minutes at 1.8 GB. macOS makes the rest of the
+    /// room by compressing idle apps.
+    static let freeShare = 0.7
+
+    /// The chosen model if it fits, else the largest smaller one of its family that does.
+    static func modelThatFits(_ model: String, installed: [String: Int], free: Int) -> String? {
+        func fits(_ size: Int) -> Bool { Double(size) * freeShare <= Double(free) }
+        guard let size = installed[model], !fits(size) else { return model }
+        let family = model.prefix { $0 != ":" }
+        return installed.filter { $0.key.prefix { $0 != ":" } == family && $0.value < size && fits($0.value) }
+            .max { ($0.value, $0.key) < ($1.value, $1.key) }?.key
+    }
+
+    /// Memory that is free or quickly reusable, in bytes.
+    static func freeMemory() -> Int? {
+        var stats = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.stride / MemoryLayout<integer_t>.stride)
+        let result = withUnsafeMutablePointer(to: &stats) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count) }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        return (Int(stats.free_count) + Int(stats.inactive_count)) * Int(getpagesize())
     }
 
     /// Longest reply allowed; tool calls are short, documents are written in parts if needed.
@@ -50,7 +91,9 @@ final class OllamaProvider: AIProvider {
         do {
             // Local models can take a while on the first request (loading into memory).
             json = try await AIHTTP.post(baseURL.appendingPathComponent("api/chat"), headers: [:],
-                                         body: requestBody(for: request), timeout: 900, session: session)
+                                         body: requestBody(for: request), timeout: 600, session: session)
+        } catch AIError.timedOut {
+            throw AIError.timedOut("The local AI model did not answer within 10 minutes; your Mac is probably short of memory. Close some apps or browser tabs, or choose a smaller model in Settings.")
         } catch AIError.network {
             throw AIError.network("Ollama is not running on this Mac. Open the Ollama app, then resume the task.")
         } catch AIError.http(let status, let body) where body.localizedCaseInsensitiveContains("insufficient memory")
@@ -72,7 +115,7 @@ final class OllamaProvider: AIProvider {
             messages.append(contentsOf: encode(message, toolNames: toolNames))
         }
         var body: [String: JSONValue] = [
-            "model": .string(model), "messages": .array(messages), "stream": false, "keep_alive": "20m",
+            "model": .string(model), "messages": .array(messages), "stream": false, "keep_alive": "5m",
             "options": ["num_ctx": .number(Double(contextTokens)),
                         "num_predict": .number(Double(min(request.maxOutputTokens, Self.replyTokens))),
                         "temperature": .number(0.2)],
@@ -156,12 +199,19 @@ enum OllamaClient {
     }
 
     static func installedModels(baseURL: String = defaultBaseURL) async -> [String]? {
-        guard let url = URL(string: baseURL)?.appendingPathComponent("api/tags") else { return nil }
-        var request = URLRequest(url: url)
+        guard let url = URL(string: baseURL) else { return nil }
+        return await models(at: "api/tags", baseURL: url)?.keys.sorted()
+    }
+
+    /// Names and sizes in bytes of the installed ("api/tags") or loaded ("api/ps") models. Nil when Ollama is not running.
+    static func models(at path: String, baseURL: URL) async -> [String: Int]? {
+        var request = URLRequest(url: baseURL.appendingPathComponent(path))
         request.timeoutInterval = 3
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200, let json = try? JSONValue.parse(data) else { return nil }
-        return (json["models"]?.arrayValue ?? []).compactMap { $0["name"]?.stringValue }.sorted()
+        return (json["models"]?.arrayValue ?? []).reduce(into: [:]) { all, model in
+            if let name = model["name"]?.stringValue { all[name] = model["size"]?.intValue ?? 0 }
+        }
     }
 
     /// Downloads a model, reporting progress from 0 to 1. Throws if Ollama is not running or the name is unknown.

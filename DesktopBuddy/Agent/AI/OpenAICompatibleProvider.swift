@@ -56,9 +56,12 @@ final class OpenAICompatibleProvider: AIProvider {
         case .assistant:
             var entry: [String: JSONValue] = ["role": "assistant", "content": message.text.map { .string($0) } ?? .null]
             if !message.toolCalls.isEmpty {
+                let extras = message.providerID == id ? message.providerData : nil
                 entry["tool_calls"] = .array(message.toolCalls.map {
-                    ["id": .string($0.id), "type": "function",
-                     "function": ["name": .string($0.name), "arguments": .string($0.input.jsonString)]]
+                    var call: [String: JSONValue] = ["id": .string($0.id), "type": "function",
+                                                     "function": ["name": .string($0.name), "arguments": .string($0.input.jsonString)]]
+                    call["extra_content"] = extras?[$0.id]
+                    return .object(call)
                 })
             }
             return [.object(entry)]
@@ -75,6 +78,8 @@ final class OpenAICompatibleProvider: AIProvider {
             throw AIError.decoding("missing choices")
         }
         var calls: [AIToolCall] = []
+        // Gemini signs its tool calls and refuses the next request when the signature does not come back.
+        var extras: [String: JSONValue] = [:]
         for (index, call) in (message["tool_calls"]?.arrayValue ?? []).enumerated() {
             guard let name = call["function"]?["name"]?.stringValue else { continue }
             let raw = call["function"]?["arguments"]?.stringValue ?? "{}"
@@ -84,7 +89,9 @@ final class OpenAICompatibleProvider: AIProvider {
             } else {
                 input = ["_invalid_json": .string(String(raw.prefix(500)))]
             }
-            calls.append(AIToolCall(id: call["id"]?.stringValue ?? "call_\(index)", name: name, input: input))
+            let id = call["id"]?.stringValue ?? "call_\(index)"
+            if let extra = call["extra_content"], extra != .null { extras[id] = extra }
+            calls.append(AIToolCall(id: id, name: name, input: input))
         }
         let text = message["content"]?.stringValue
         let stop: AIStopReason = switch choice["finish_reason"]?.stringValue {
@@ -97,7 +104,7 @@ final class OpenAICompatibleProvider: AIProvider {
         let usage = AIUsage(inputTokens: json["usage"]?["prompt_tokens"]?.intValue ?? 0,
                             outputTokens: json["usage"]?["completion_tokens"]?.intValue ?? 0)
         let msg = AIMessage(role: .assistant, text: (text?.isEmpty ?? true) ? nil : text, toolCalls: calls,
-                            providerID: providerID, providerData: nil)
+                            providerID: providerID, providerData: extras.isEmpty ? nil : .object(extras))
         return AIResponse(message: msg, stopReason: stop, usage: usage)
     }
 }

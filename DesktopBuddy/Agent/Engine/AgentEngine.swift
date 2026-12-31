@@ -245,7 +245,7 @@ final class AgentEngine {
 
     private func run(_ id: UUID) async {
         guard var task = task(id) else { return }
-        let provider: AIProvider
+        var provider: AIProvider
         do {
             provider = try makeProvider()
         } catch {
@@ -255,13 +255,26 @@ final class AgentEngine {
             return
         }
         self.provider = provider
-        currentContextLimit = provider.contextLimit
         let resuming = !task.steps.isEmpty || task.status == .interrupted || !store.loadConversation(for: id).isEmpty
         let resumeReason = task.statusDetail ?? "it was paused"
         update(id) { $0.status = .running; $0.statusDetail = nil; $0.couldNotStart = nil; $0.providerName = provider.displayName }
         task = self.task(id)!
         log.add(.task, resuming ? "Continuing with \(provider.displayName)" : "Started with \(provider.displayName)", task: id)
         onEvent?(.started(task))
+        do {
+            let ready = try await provider.readyForWork()
+            try Task.checkCancellation()
+            if ready.id != provider.id {
+                log.add(.ai, "Not enough free memory for \(provider.displayName); using \(ready.displayName)", task: id)
+                update(id) { $0.providerName = ready.displayName }
+            }
+            provider = ready
+            self.provider = ready
+        } catch {
+            stopped(id, error)
+            return
+        }
+        currentContextLimit = provider.contextLimit
 
         var conversation = store.loadConversation(for: id)
         if conversation.isEmpty {
@@ -281,6 +294,8 @@ final class AgentEngine {
         var repeatsSkipped = 0
         var limit = provider.contextLimit
         var shortened = 0
+        // What the model has been sent so far. Kept between steps so that it only grows at the end until it is full.
+        var view: [AIMessage] = [], viewed = 0
         do {
             while true {
                 try Task.checkCancellation()
@@ -298,8 +313,10 @@ final class AgentEngine {
                 let system = AgentPrompts.system(compact: small)
                 let specs = offered
                 if let limit {
-                    sent = ContextFitter.fit(conversation, contextTokens: limit, system: system, tools: specs,
+                    view = ContextFitter.fit(view + conversation[viewed...], contextTokens: limit, system: system, tools: specs,
                                             reserveForReply: OllamaProvider.replyTokens)
+                    viewed = conversation.count
+                    sent = view
                 }
                 let response: AIResponse
                 do {
@@ -382,7 +399,14 @@ final class AgentEngine {
                     return
                 }
             }
-        } catch is CancellationError {
+        } catch {
+            stopped(id, error)
+        }
+    }
+
+    /// A task ended early: decides whether it is paused, cancelled or tried again later.
+    private func stopped(_ id: UUID, _ error: Error) {
+        do { throw error } catch is CancellationError {
             let requested = stopRequests[id] ?? .paused
             if requested == .cancelled {
                 finishStopped(id, as: .cancelled, reason: "You cancelled the task.")
@@ -396,7 +420,14 @@ final class AgentEngine {
                 if let t = self.task(id) { onEvent?(.stopped(t)) }
             }
         } catch let error as AIError {
-            if error.isTransient { interrupt(id, error.localizedDescription) }
+            if let limit = error.rateLimit, limit.daily {
+                // Trying every few minutes would be refused every time.
+                update(id) {
+                    $0.status = limit.reset == nil ? .paused : .interrupted
+                    $0.retryAt = limit.reset
+                    $0.statusDetail = error.localizedDescription + (limit.reset.map { " Bimo continues by itself after \($0.formatted(date: .abbreviated, time: .shortened))." } ?? "")
+                }
+            } else if error.isTransient { interrupt(id, error.localizedDescription) }
             else { update(id) { $0.status = .paused; $0.statusDetail = error.localizedDescription } }
             log.add(.error, "AI request failed: \(error.localizedDescription)", task: id)
             if let t = self.task(id) { onEvent?(.stopped(t)) }
@@ -419,7 +450,7 @@ final class AgentEngine {
     }
 
     /// Pure lookups whose result does not change unless something else changed.
-    static let lookupTools: Set<String> = ["web_search", "open_page", "read_file", "recall"]
+    static let lookupTools: Set<String> = ["web_search", "open_page", "read_file", "recall", "list_folder", "find_files"]
     static let maxRepeats = 6
 
     /// The step number of an identical earlier lookup, when nothing has changed since then.
@@ -437,9 +468,14 @@ final class AgentEngine {
         while true {
             do {
                 return try await provider.complete(request)
-            } catch let error as AIError where error.isTransient && attempt < retryDelays.count {
-                log.add(.ai, "AI request failed (\(error.localizedDescription)); retrying", task: taskID)
-                try await Task.sleep(for: .seconds(retryDelays[attempt]))
+            } catch let error as AIError where error.isTransient && attempt < retryDelays.count && !(provider.isLocal && error.isTimeout) {
+                var delay = retryDelays[attempt]
+                if let limit = error.rateLimit {
+                    if limit.daily { throw error }
+                    if let reset = limit.reset { delay = min(max(reset.timeIntervalSinceNow + 1, delay), 65) }
+                }
+                log.add(.ai, "AI request failed (\(error.localizedDescription)) Trying again in \(Int(delay.rounded(.up))) s", task: taskID)
+                try await Task.sleep(for: .seconds(delay))
                 attempt += 1
             }
         }

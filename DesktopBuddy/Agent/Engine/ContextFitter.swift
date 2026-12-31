@@ -3,6 +3,9 @@ import Foundation
 /// Keeps a conversation inside a model's context window. Used for local models with small windows:
 /// older tool results (page text, file contents) are shortened first, newest last. The stored
 /// conversation is never changed; only the copy sent to the model is.
+///
+/// Any change to text the model has already read makes a local model read everything again (about 45 seconds on an 8 GB
+/// M1, instead of 1). So once something has to go, enough goes at once to leave room for the next steps.
 enum ContextFitter {
     static let shortenedNote = " … [older result shortened to fit the model's memory; run the tool again if you need it]"
 
@@ -23,13 +26,14 @@ enum ContextFitter {
         var out = messages
         var total = out.reduce(0) { $0 + estimate($1) }
         guard total > budget else { return out }
+        let roomy = budget * 7 / 10
 
         // Pass 1: shorten tool results, oldest first, keeping the last four messages whole.
         // Pass 2: also the recent ones (but less hard). The first message (the task itself) is never touched.
-        for (keepRecent, keepChars) in [(4, 300), (0, 1200)] {
+        for (keepRecent, keepChars, goal) in [(4, 300, roomy), (0, 1200, budget)] {
             let lastIndex = out.count - keepRecent
             guard lastIndex > 1 else { continue }
-            for i in 1..<lastIndex where total > budget {
+            for i in 1..<lastIndex where total > goal {
                 for j in out[i].toolResults.indices where out[i].toolResults[j].content.count > keepChars + shortenedNote.count {
                     let before = estimate(out[i])
                     out[i].toolResults[j].content = String(out[i].toolResults[j].content.prefix(keepChars)) + shortenedNote
@@ -43,7 +47,8 @@ enum ContextFitter {
             }
         }
         // Pass 3: drop the oldest complete exchanges (an assistant turn and its results) after the first message.
-        while total > budget, out.count > 4 {
+        let goal = total > budget ? roomy : budget
+        while total > goal, out.count > 4 {
             let removeEnd = out[1].role == .assistant && out.count > 2 && !out[2].toolResults.isEmpty ? 3 : 2
             total -= out[1..<removeEnd].reduce(0) { $0 + estimate($1) }
             out.removeSubrange(1..<removeEnd)

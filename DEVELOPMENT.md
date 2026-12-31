@@ -1,6 +1,26 @@
 # Development log
 
-## Latest change (2026-12-24): Agent mode, Phase 6 (hardening)
+## Latest change (2026-12-31): slow tasks and a stuttering Mac with the local model
+
+Branch `fix/local-model-speed`. On the 8 GB M1 one answer could take 15 minutes. Causes, from Ollama's log:
+- **Swapping:** qwen3.5:4b (4 GB) was loaded with 1.8 GB free. A timed-out answer was then asked for again from the start, and the message wrongly said Ollama was not running.
+- **Lost prompt cache:** Ollama's MLX engine drops its cache when memory is short, and Bimo shortened old results a little at almost every step. Either way the model reads all 5K to 7K tokens again.
+
+Fixed: free memory is checked first, with a lighter model as fallback; old results are shortened rarely and by more; timeouts have their own message and are not repeated right away; the model leaves memory after 5 idle minutes instead of 20.
+
+Measured, same task (read three files, write a summary):
+- Before, qwen3.5:4b: 5 min 15 s, cache lost in 5 of 10 steps, 10 to 17% memory free, up to 3 GB of swap.
+- After, qwen3.5:4b with 3.5 GB free: 7 steps in 71 s (before: 209 s), no cache lost. Stopped there by the test's time limit. Still only 11 to 18% memory free.
+- After, fallback to qwen3.5:2b-q4_K_M (low memory simulated by reporting a larger 4B): completed in 56 s, 42% memory free, swap not growing.
+
+Later the same day, a free online model (OpenRouter, `nvidia/nemotron-3-ultra-550b-a55b:free`) ran the user's real task. It made 32 requests with one tool call each, listed `~/projects` five times (the list was cut short inside the first folders), and hit the limits of 20 requests a minute and 50 a day. Refused requests were sent again within seconds. Fixed:
+- `read_file` takes up to 20 `paths`; the prompt asks for independent calls in one reply; identical listings are not repeated; subfolders share the room in a listing.
+- "Too many requests" answers: Bimo waits until the time the service names. When the day is used up it stops at once, says so plainly, and continues after the reset.
+- Gemini's tool-call signatures (`extra_content`) are sent back, which Gemini 3 models need. Checked with the real service: `gemini-3.5-flash-lite` did the sample project overview in 9 s, reading three files in one call.
+
+Not verified: how many requests a real task needs now (the day's free requests were used up); long web research with these changes; the fallback under real memory shortage. The 2B model is weaker (see 2026-12-20). `qwen3.5:4b-q4_K_M` (3.3 GB), which should run on the same engine as the 2B, is not tried yet.
+
+## Earlier (2026-12-24): Agent mode, Phase 6 (hardening)
 
 Branch `feature/agent-mode-phase6`. Details are in [docs/AGENT.md](docs/AGENT.md): Task lifecycle, Honesty rules, Browser, Safety.
 
