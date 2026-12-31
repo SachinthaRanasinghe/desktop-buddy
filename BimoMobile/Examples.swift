@@ -2,7 +2,7 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// Development aid: `BIMO_EXAMPLE=home|task|result|pair|offline` shows one screen with sample content,
+/// Development aid: `BIMO_EXAMPLE=home|empty|task|result|pair|offline|places` shows one screen with sample content,
 /// and `BIMO_SHOT=/file.png` saves a picture of it and quits.
 enum Examples {
     static var requested: AnyView? {
@@ -68,6 +68,7 @@ enum Examples {
         case "partly": NavigationStack { TaskView(id: partly, client: client(.connected)) }
         case "paused": NavigationStack { TaskView(id: paused, client: client(.connected)) }
         case "offline": HomeView(client: client(.offline("Can't reach MacBook Air. It may be asleep, offline, or Bimo may not be running.")))
+        case "places": NavigationStack { FolderContents(folder: places, isStart: true, client: client(.connected)) }
         case "files": NavigationStack { FolderContents(folder: folder, client: client(.connected)) }
         case "mac": MacView(client: client(.connected))
         default: MainView(client: client(.connected))
@@ -77,6 +78,8 @@ enum Examples {
     private static var example: String { ProcessInfo.processInfo.environment["BIMO_EXAMPLE"] ?? "" }
     private static let folder = RemoteFolder(name: "Downloads", place: "~/Downloads", items: [("Invoices", 0), ("IMG_1611.heic", 2_400_000), ("Contract.pdf", 380_000), ("Holiday video.mov", 1_250_000_000), ("Budget 2027.xlsx", 48_000), ("notes.txt", 900), ("site.zip", 8_000_000)].enumerated().map {
         RemoteFile(path: "/x/\($1.0)", name: $1.0, isFolder: $1.1 == 0, size: $1.1, modified: .now.addingTimeInterval(-Double($0) * 90_000)) })
+    private static let places = RemoteFolder(name: "Files", place: "~", items: ["Made by Bimo", "Downloads", "Desktop", "Documents", "Pictures", "Movies", "Music"].map {
+        RemoteFile(path: "/x/\($0)", name: $0, isFolder: true, size: 0, modified: .distantPast) })
     private static let answered = UUID()
     private static let reply = RemoteTask(id: answered, title: "Now add the total and sort them by date", status: .completed, line: "I added a total of $4,310.50 and sorted the invoices by date.",
                                           createdAt: .now.addingTimeInterval(-900), updatedAt: .now.addingTimeInterval(-880), scheduled: false, follows: finished)
@@ -128,7 +131,7 @@ index 4..5 100644
             .init(symbol: "square.and.pencil", action: "Move 14 item(s) into ~/Desktop/Screenshots, ~/Desktop/Documents", kind: "Create, edit and move files", place: "~/Desktop", why: "Bimo needs to create or change files here to do the task.")], risky: false)
         let push = RemotePrompt(id: UUID(), task: working, taskTitle: "Update my portfolio and push it to GitHub", items: [
             .init(symbol: "arrow.up.circle", action: "Commit and push 3 changed files to sam-example/portfolio on GitHub, branch main. Message: “Add Weather Clock”", kind: "Commit and push code", place: "~/projects/portfolio", why: "Exactly these changes are committed. When they are pushed, everyone who can see the repository on GitHub can see them, and a website connected to it may update.", changes: changes)], risky: true)
-        client.showExample(RemoteState(full: true, prompts: status == .connected ? [example == "push" ? push : prompt] : [], tasks: [
+        client.showExample(RemoteState(full: true, prompts: status == .connected && example != "empty" ? [example == "push" ? push : prompt] : [], tasks: example == "empty" ? [] : [
             task(working, "Clean up my desktop and organize my files", .waitingForPermission, "Needs your OK", 60),
             task(finished, "Find the PDF invoices in Downloads", .completed, "Found **6 PDF invoices**, moved them into a new Invoices folder and listed them in Invoices.xlsx.", 5_000),
             task(partly, "Find software engineering jobs in Dubai", .partial, "Found 12 jobs. Two pages could not be opened.", 90_000),

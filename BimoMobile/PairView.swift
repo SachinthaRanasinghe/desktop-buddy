@@ -8,30 +8,45 @@ struct PairView: View {
     @State private var code = ""
 
     var body: some View {
-        VStack(spacing: 22) {
-            Spacer()
-            BimoFace(size: 116)
-            VStack(spacing: 8) {
-                Text("Bimo in your pocket").font(.system(.largeTitle, design: .rounded).weight(.bold)).multilineTextAlignment(.center)
-                Text("Give tasks to Bimo on your Mac, follow them and answer his questions.").foregroundStyle(.secondary).multilineTextAlignment(.center)
+        GeometryReader { space in
+            ScrollView {
+                VStack(spacing: 20) {
+                    VStack(spacing: 14) {
+                        BimoFigure(size: 180, mood: client.status == .connecting ? .working : .hello)
+                        VStack(spacing: 6) {
+                            Text("Hi, I'm Bimo").font(.system(.largeTitle, design: .rounded).weight(.bold))
+                            Text("I do tasks on your Mac. You give them from here, follow along and approve the important steps.").font(.subheadline).foregroundStyle(.primary.opacity(0.75))
+                        }
+                        .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 22).padding(.top, 26).padding(.bottom, 28).frame(maxWidth: .infinity)
+                    .background { Look.sky.overlay(alignment: .top) { Circle().fill(Look.shine).frame(width: 230, height: 230) } }
+                    .clipShape(Look.rounded(28))
+                    Text("Connect in three steps").font(.system(.headline, design: .rounded)).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                    VStack(alignment: .leading, spacing: 16) {
+                        step(1, "On your Mac, open Bimo's **Settings**, then **iPhone**.")
+                        step(2, "Turn on **Let my iPhone reach Bimo**.")
+                        step(3, "Choose **Pair an iPhone** and scan the code.")
+                    }
+                    .padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
+                }
+                .padding(20).frame(maxWidth: .infinity, minHeight: space.size.height)
             }
-            VStack(alignment: .leading, spacing: 14) {
-                step(1, "On your Mac, open Bimo's **Settings**, then **iPhone**.")
-                step(2, "Turn on **Let my iPhone reach Bimo**.")
-                step(3, "Choose **Pair an iPhone** and scan the code.")
-            }
-            .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            Spacer()
-            if client.status == .connecting {
-                HStack(spacing: 10) { ProgressView(); Text("Connecting to your Mac…").foregroundStyle(.secondary) }
-                Button("Cancel") { client.forget() }
-            } else {
-                Button { scanning = true } label: { Label("Scan Code", systemImage: "qrcode.viewfinder") }.buttonStyle(BigButtonStyle())
-                Button("Enter the code instead") { typing = true }
-            }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding(24)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 14) {
+                if client.status == .connecting {
+                    HStack(spacing: 10) { ProgressView(); Text("Connecting to your Mac…").foregroundStyle(.secondary) }
+                    Button("Cancel") { client.forget() }.buttonStyle(SoftButtonStyle())
+                } else {
+                    Button { scanning = true } label: { Label("Scan Code", systemImage: "qrcode.viewfinder") }.buttonStyle(BigButtonStyle())
+                    Button("Enter the code instead") { typing = true }.buttonStyle(.plain).font(.body.weight(.medium)).foregroundStyle(Look.tint).padding(.vertical, 6)
+                }
+            }
+            .padding(.horizontal, 20).padding(.bottom, 12)
+        }
+        .background(Look.background)
         .sheet(isPresented: $scanning) { ScannerSheet { scanning = false; client.pair(code: $0) } }
         .alert("Pairing code", isPresented: $typing) {
             TextField("BIMO1:…", text: $code).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -42,8 +57,8 @@ struct PairView: View {
 
     private func step(_ number: Int, _ text: LocalizedStringKey) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(number)").font(.system(.subheadline, design: .rounded).weight(.bold)).foregroundStyle(.white)
-                .frame(width: 24, height: 24).background(Look.accent, in: Circle())
+            Text("\(number)").font(.subheadline.weight(.semibold)).foregroundStyle(Look.tint)
+                .frame(width: 28, height: 28).background(Look.tint.opacity(0.13), in: Circle())
             Text(text)
         }
     }

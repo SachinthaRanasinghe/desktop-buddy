@@ -255,6 +255,8 @@ extension Dictation {
 /// Where the user writes or speaks to Bimo.
 struct Composer: View {
     let placeholder: String
+    /// A suggested text, taken over into the field.
+    var idea: Binding<String?> = .constant(nil)
     let send: (String) -> Void
     @State private var draft = ""
     @State private var dictation = Dictation()
@@ -269,7 +271,7 @@ struct Composer: View {
             if dictation.isAvailable {
                 Image(systemName: dictation.isListening ? "waveform.circle.fill" : "mic").font(.system(size: dictation.isListening ? 32 : 21))
                     .symbolEffect(.variableColor.iterative, isActive: dictation.isListening)
-                    .foregroundStyle(dictation.isListening ? Color.red : .secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                    .foregroundStyle(dictation.isListening ? Look.red : .secondary).frame(width: 44, height: 44).contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0).onChanged { _ in press() }.onEnded { _ in release() })
                     .accessibilityElement().accessibilityAddTraits(.isButton)
                     .accessibilityLabel(dictation.isListening ? "Stop listening" : "Speak")
@@ -280,17 +282,25 @@ struct Composer: View {
                 send(draft)
                 draft = ""
                 typing = false
-            } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 34)).foregroundStyle(Look.accent) }
-                .disabled(isEmpty).opacity(isEmpty ? 0.4 : 1).accessibilityLabel("Send to Bimo")
+            } label: { Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)).foregroundStyle(.white).frame(width: 36, height: 36).background(Look.accent, in: Circle()).frame(width: 40, height: 44) }
+                .disabled(isEmpty).opacity(isEmpty ? 0.4 : 1).animation(.default, value: isEmpty).accessibilityLabel("Send to Bimo")
         }
         .buttonStyle(.plain)
         .padding(.leading, 18).padding(.trailing, 6).padding(.vertical, 4)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(dictation.isListening ? AnyShapeStyle(Color.red.opacity(0.6)) : AnyShapeStyle(Look.accent.opacity(0.5))))
+        .background(Look.card, in: Look.rounded(22))
+        .overlay(Look.rounded(22).strokeBorder(dictation.isListening ? AnyShapeStyle(Look.red.opacity(0.7)) : AnyShapeStyle(typing ? Look.tint : Look.edge)))
+        .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
         .padding(.horizontal, 14).padding(.bottom, 8)
         .sensoryFeedback(.selection, trigger: dictation.isListening)
         .onChange(of: typing) { _, now in if now { dictation.cancel() } }
         .onDisappear { dictation.cancel(); pressed = nil }
+        .onChange(of: idea.wrappedValue) { _, text in
+            guard let text else { return }
+            dictation.cancel()
+            draft = text
+            typing = true
+            idea.wrappedValue = nil
+        }
         .onChange(of: phase) { _, now in if now == .background { dictation.cancel(); pressed = nil } }
         .alert("Speaking", isPresented: Binding(get: { dictation.problem != nil }, set: { if !$0 { dictation.problem = nil } })) { Button("OK") {} } message: { Text(dictation.problem ?? "") }
     }

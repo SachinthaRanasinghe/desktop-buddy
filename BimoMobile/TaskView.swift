@@ -28,9 +28,12 @@ struct TaskView: View {
                         ForEach(thread.tasks) { task in
                             VStack(alignment: .leading, spacing: 20) {
                                 request(task)
-                                HStack(alignment: .top, spacing: 10) {
-                                    BimoFace(size: 34)
-                                    VStack(alignment: .leading, spacing: 12) { answer(task) }
+                                VStack(alignment: .leading, spacing: 10) {
+                                    HStack(spacing: 10) {
+                                        BimoAvatar(mood: isConnected || task.status.isFinished ? BimoMood(task.status) : .sleeping)
+                                        Text("Bimo").font(.system(.headline, design: .rounded))
+                                    }
+                                    answer(task)
                                 }
                                 if let detail = client.details[task.id] { work(task, detail) }
                             }
@@ -49,7 +52,7 @@ struct TaskView: View {
             .onChange(of: thread?.last.id) { _, last in withAnimation { scroll.scrollTo(last, anchor: .top) } }
             .onChange(of: waiting.last?.id) { _, last in if let last { withAnimation { scroll.scrollTo(last, anchor: .bottom) } } }
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(Look.background)
         .safeAreaInset(edge: .bottom) { if let thread { bottom(thread) } }
         .navigationTitle(thread.map { title($0.last) } ?? "Task").navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -94,9 +97,9 @@ struct TaskView: View {
     private func sending(_ item: BimoClient.Waiting) -> some View {
         VStack(alignment: .trailing, spacing: 5) {
             Text(item.text).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 11)
-                .background(Look.blue.opacity(0.6), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .background(Look.accent, in: Look.rounded()).opacity(0.65)
             HStack {
-                Text(item.problem ?? (isConnected ? "Sending…" : "Sent when your Mac can be reached")).foregroundStyle(item.problem == nil ? Color.secondary : .red)
+                Text(item.problem ?? (isConnected ? "Sending…" : "Sent when your Mac can be reached")).foregroundStyle(item.problem == nil ? Color.secondary : Look.red)
                 Button("Remove") { client.removeWaiting(item.id) }
             }
             .font(.caption)
@@ -124,7 +127,7 @@ struct TaskView: View {
         VStack(alignment: .trailing, spacing: 5) {
             Text(client.details[task.id]?.request ?? task.title).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).foregroundStyle(.white)
                 .padding(.horizontal, 16).padding(.vertical, 11)
-                .background(Look.blue.gradient, in: UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20, style: .continuous))
+                .background(Look.accent, in: Look.rounded())
             Text(task.createdAt.formatted(.relative(presentation: .named))).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 44)
@@ -143,7 +146,7 @@ struct TaskView: View {
         case .queued: Bubble { Label("I'll start when my current task is finished.", systemImage: "clock") }
         case .paused, .interrupted:
             Bubble {
-                Label(task.status == .paused ? "I'm paused" : "I had to stop for now", systemImage: "pause.circle.fill").font(.system(.headline, design: .rounded)).foregroundStyle(.orange)
+                Label(task.status == .paused ? "I'm paused" : "I had to stop for now", systemImage: "pause.circle.fill").font(.headline).foregroundStyle(Look.amber)
                 Text(task.line == "Paused by you." ? "Tap Continue when you want me to go on." : task.line)
             }
         case .completed, .partial, .failed, .cancelled: finished(task)
@@ -154,14 +157,13 @@ struct TaskView: View {
     @ViewBuilder private func working(_ task: RemoteTask) -> some View {
         let plan = client.details[task.id]?.plan ?? [], done = plan.filter { $0.state == .done }.count
         HStack(spacing: 10) {
-            ProgressView()
             Text("Working on it").font(.system(.headline, design: .rounded))
             Spacer()
             if !plan.isEmpty { Text("\(done) of \(plan.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
         }
         if !plan.isEmpty {
-            ProgressView(value: Double(done), total: Double(plan.count))
-            VStack(alignment: .leading, spacing: 11) {
+            TaskProgress(value: Double(done) / Double(plan.count))
+            VStack(alignment: .leading, spacing: 12) {
                 ForEach(plan) { step in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         StepMark(state: step.state)
@@ -184,22 +186,22 @@ struct TaskView: View {
                 Text(title(task))
                 if let time = detail?.duration { Text("in \(time)").fontWeight(.regular).foregroundStyle(.secondary) }
             }
-            .font(.system(.headline, design: .rounded)).foregroundStyle(task.status.color)
+            .font(.headline).foregroundStyle(task.status.color)
             Text(ResultText.formatted(detail?.result ?? task.line)).textSelection(.enabled)
             ForEach(detail?.warnings ?? [], id: \.self) { warning in
                 Label { Text(warning).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
-                    .font(.subheadline).foregroundStyle(.orange)
+                    .font(.subheadline).foregroundStyle(Look.amber)
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Look.amber.opacity(0.10), in: Look.rounded(10))
             }
         }
         if let detail {
             ForEach(detail.outputs.filter { !$0.isReport }) { FileCard(file: $0, client: client) }
             if !detail.nextSteps.isEmpty {
                 Bubble {
-                    Text(task.status == .completed ? "Good to know" : "What you can do").font(.system(.headline, design: .rounded))
+                    Text(task.status == .completed ? "Good to know" : "What you can do").font(.headline)
                     ForEach(detail.nextSteps, id: \.self) { step in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) { Text("•").foregroundStyle(Look.blue); Text(ResultText.formatted(step)).textSelection(.enabled) }
+                        HStack(alignment: .firstTextBaseline, spacing: 8) { Text("•").foregroundStyle(.secondary); Text(ResultText.formatted(step)).textSelection(.enabled) }
                     }
                 }
             }
@@ -241,7 +243,7 @@ struct TaskView: View {
                                 StepMark(state: step.state)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(step.text).font(.subheadline)
-                                    if let note = step.note { Text(note).font(.caption).foregroundStyle(step.state == .failed ? Color.red : .secondary).lineLimit(4) }
+                                    if let note = step.note { Text(note).font(.caption).foregroundStyle(step.state == .failed ? Look.red : .secondary).lineLimit(4) }
                                 }
                             }
                         }
@@ -253,7 +255,7 @@ struct TaskView: View {
                     .padding([.horizontal, .bottom], 14)
                 }
             }
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .card()
         }
     }
 
@@ -273,14 +275,13 @@ struct TaskView: View {
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(.bar)
+            .background { Look.background.overlay(alignment: .top) { Divider() }.ignoresSafeArea() }
         }
     }
 
     @ViewBuilder private func button(_ title: String, _ symbol: String, role: ButtonRole? = nil, strong: Bool = false, _ action: @escaping () -> Void) -> some View {
-        let label = Button(role: role, action: action) { Label(title, systemImage: symbol).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity) }
-            .controlSize(.large).tint(role == .destructive ? .red : Look.blue)
-        if strong { label.buttonStyle(.borderedProminent) } else { label.buttonStyle(.bordered) }
+        let label = Button(role: role, action: action) { Label(title, systemImage: symbol) }
+        if strong { label.buttonStyle(BigButtonStyle(padding: 13)) } else { label.buttonStyle(SoftButtonStyle(color: role == .destructive ? Look.red : .primary)) }
     }
 }
 
@@ -296,7 +297,7 @@ struct Bubble<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) { content }
             .fixedSize(horizontal: false, vertical: true)   // never cut an answer short
             .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 20, bottomTrailingRadius: 20, topTrailingRadius: 20, style: .continuous))
+            .card()
     }
 }
 
@@ -317,9 +318,9 @@ private struct StepMark: View {
     }
     private var color: Color {
         switch state {
-        case .active: Look.blue
-        case .done: .green
-        case .failed: .red
+        case .active: Look.tint
+        case .done: Look.green
+        case .failed: Look.red
         default: .secondary
         }
     }

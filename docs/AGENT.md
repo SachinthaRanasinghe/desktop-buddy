@@ -214,7 +214,7 @@ BimoMobile (BimoClient) ⇄ RemoteLink (TLS) ⇄ RemoteHost → AgentEngine + Pe
 - **Deleting history.** Finished tasks can be deleted one by one or all at once, on the iPhone and in the task window. This removes the task's folder in Bimo's support folder; files it made stay, and so does the activity log. Tasks that are not finished are refused, and one that finishes while the user is being asked is kept. Copies of Mac files on the iPhone are deleted separately (or by themselves after 3 days).
 - **Results.** `finish_task` lists files the user asked to get in `outputs`; the iPhone shows pictures in the result and opens the others on a tap.
 
-Build it with the `BimoMobile` scheme. With a free Apple account it runs for 7 days per install. `RemoteTests` run the iPhone's connection code against the real Mac side. Screens without an iPhone: build for Mac Catalyst and run with `BIMO_EXAMPLE=home BIMO_SHOT=/path.png`.
+Build it with the `BimoMobile` scheme. With a free Apple account it runs for 7 days per install. `RemoteTests` run the iPhone's connection code against the real Mac side. Its pictures of Bimo come from the Mac's 3D character: `scripts/render-bimo.sh` makes them again. Screens without an iPhone: build for Mac Catalyst and run with `BIMO_EXAMPLE=home BIMO_SHOT=/path.png`.
 
 ## Safety
 

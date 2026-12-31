@@ -22,9 +22,10 @@ struct FolderView: View {
             if let folder { FolderContents(folder: folder, isStart: path == nil, client: client) } else if let problem {
                 ContentUnavailableView {
                     Label("Can't open this folder", systemImage: "folder.badge.questionmark")
-                } description: { Text(problem) } actions: { Button("Try Again") { Task { await load() } }.buttonStyle(.bordered) }
+                } description: { Text(problem) } actions: { Button("Try Again") { Task { await load() } }.buttonStyle(SoftButtonStyle(wide: false)) }
             } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
+        .background(Look.background)
         .navigationTitle(title).navigationBarTitleDisplayMode(path == nil ? .large : .inline)
         .refreshable { await load() }
         // Also when the Mac comes back.
@@ -52,7 +53,6 @@ struct FolderContents: View {
 
     private var items: [RemoteFile] {
         let found = search.isEmpty ? folder.items : folder.items.filter { $0.name.localizedCaseInsensitiveContains(search) }
-        guard !isStart else { return found }
         return byName ? found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } : found
     }
 
@@ -62,28 +62,84 @@ struct FolderContents: View {
                 ForEach(items) { item in
                     if item.isFolder {
                         NavigationLink { FolderView(path: item.path, title: item.name, client: client) } label: {
-                            FileLabel(name: item.name, note: isStart ? nil : item.modified.formatted(date: .abbreviated, time: .shortened), isFolder: true)
+                            FileLabel(name: item.name, note: item.modified.formatted(date: .abbreviated, time: .shortened), isFolder: true)
                         }
                     } else {
                         FileRow(path: item.path, name: item.name, note: "\(item.size.formatted(.byteCount(style: .file))) · \(item.modified.formatted(date: .abbreviated, time: .shortened))", client: client)
                     }
                 }
+                .listRowBackground(Look.card)
             } footer: {
                 if folder.more > 0 { Text("The newest \(folder.items.count) are shown; \(folder.more) more are on the Mac.") }
-                else if isStart { Text("Hidden files, passwords and keys are never shown.") }
             }
         }
+        .onBackdrop()
         .overlay {
             if folder.items.isEmpty { ContentUnavailableView("Empty folder", systemImage: "folder") }
             else if items.isEmpty { ContentUnavailableView.search(text: search) }
         }
-        if isStart { list } else {
+        if isStart { places } else {
             list.searchable(text: $search, prompt: "Search this folder")
                 .toolbar {
                     Menu {
                         Picker("Sort", selection: $byName) { Text("Newest First").tag(false); Text("Name").tag(true) }
                     } label: { Image(systemName: "arrow.up.arrow.down") }.accessibilityLabel("Sort")
                 }
+        }
+    }
+}
+
+/// The folders to start from.
+extension FolderContents {
+    fileprivate var places: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(folder.items.filter { $0.name == Self.made }) { item in
+                    link(item) {
+                        BimoScene(mood: .done, size: 104, isPlayful: false) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) { Text(item.name).font(.system(.title3, design: .rounded).weight(.bold)); Image(systemName: "chevron.right").font(.footnote.weight(.bold)).opacity(0.6).accessibilityHidden(true) }
+                                Text("Reports and documents from your tasks").font(.subheadline).foregroundStyle(.primary.opacity(0.75))
+                            }
+                        }
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+                    ForEach(folder.items.filter { $0.name != Self.made }) { item in
+                        let (symbol, color) = Self.look(item.name)
+                        link(item) {
+                            VStack(alignment: .leading, spacing: 16) {
+                                Tile(symbol: symbol, color: color, size: 44)
+                                Text(item.name).font(.system(.headline, design: .rounded))
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(16).card()
+                        }
+                    }
+                }
+                Label("Hidden files, passwords and keys are never shown.", systemImage: "lock").font(.footnote).foregroundStyle(.secondary).padding(.top, 6)
+            }
+            .padding(16)
+        }
+        .overlay { if folder.items.isEmpty { ContentUnavailableView("No folders", systemImage: "folder") } }
+        .background(Look.background)
+    }
+
+    /// The name the Mac gives to the folder with Bimo's own work.
+    private static let made = "Made by Bimo"
+
+    private func link(_ item: RemoteFile, @ViewBuilder _ label: () -> some View) -> some View {
+        NavigationLink { FolderView(path: item.path, title: item.name, client: client) } label: { label().multilineTextAlignment(.leading).contentShape(Look.rounded()) }.buttonStyle(CardButtonStyle())
+    }
+
+    private static func look(_ name: String) -> (String, Color) {
+        switch name {
+        case "Downloads": ("arrow.down.circle.fill", Look.green)
+        case "Desktop": ("menubar.dock.rectangle", Look.tint)
+        case "Documents": ("doc.text.fill", Look.tint)
+        case "Pictures": ("photo.fill", Look.plum)
+        case "Movies": ("film.fill", Look.red)
+        case "Music": ("music.note", Look.amber)
+        default: ("folder.fill", Look.tint)
         }
     }
 }
@@ -118,6 +174,18 @@ enum FileKind {
         case .other: "doc"
         }
     }
+
+    /// So a kind of file can be spotted without reading.
+    var color: Color {
+        switch self {
+        case .image, .video: Look.plum
+        case .audio, .archive: Look.amber
+        case .pdf: Look.red
+        case .sheet: Look.green
+        case .document, .code: Look.tint
+        case .other: .secondary
+        }
+    }
 }
 
 struct FileLabel: View {
@@ -126,9 +194,9 @@ struct FileLabel: View {
     let isFolder: Bool
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: isFolder ? "folder.fill" : FileKind(name).symbol).font(.title3).foregroundStyle(Look.blue).frame(width: 28)
+            Tile(symbol: isFolder ? "folder.fill" : FileKind(name).symbol, color: isFolder ? Look.tint : FileKind(name).color)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).lineLimit(2)
+                Text(name).fontWeight(.medium).lineLimit(2)
                 if let note { Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
             }
             Spacer(minLength: 0)
@@ -191,7 +259,7 @@ struct FileCard: View {
 
     var body: some View {
         if file.isFolder {
-            NavigationLink { FolderView(path: file.path, title: file.name, client: client) } label: { card("Folder on your Mac") { chip("Open") } }.buttonStyle(.plain)
+            NavigationLink { FolderView(path: file.path, title: file.name, client: client) } label: { card("Folder on your Mac") { chip("Open") }.card(shape) }.buttonStyle(.plain)
         } else if let size = file.size {
             Button(action: open) {
                 VStack(spacing: 0) {
@@ -200,8 +268,7 @@ struct FileCard: View {
                 }
             }
             .buttonStyle(.plain)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
-            .clipShape(shape)
+            .clipShape(shape).card(shape)
             .task(id: client.status == .connected) { if isPicture, image == nil, client.status == .connected { client.fetch(file.path) } }
             .task(id: url) {
                 guard isPicture, let url else { return }
@@ -210,11 +277,11 @@ struct FileCard: View {
             .onChange(of: state) { _, _ in if wanted, let url { wanted = false; shown = url } }
             .quickLookPreview($shown)
         } else {
-            card("Not on the Mac any more, or not allowed") { EmptyView() }.opacity(0.5)
+            card("Not on the Mac any more, or not allowed") { EmptyView() }.card(shape).opacity(0.5)
         }
     }
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 18, style: .continuous) }
+    private var shape: RoundedRectangle { Look.rounded() }
 
     private func open() {
         if case .loading? = state { wanted = true; return }
@@ -247,13 +314,12 @@ struct FileCard: View {
     }
 
     private func chip(_ text: String) -> some View {
-        Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(Look.blue).padding(.horizontal, 16).padding(.vertical, 7).background(Look.blue.opacity(0.14), in: Capsule())
+        Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(Look.tint).padding(.horizontal, 14).padding(.vertical, 7).background(Look.tint.opacity(0.13), in: Capsule())
     }
 
     private func card(_ note: String, @ViewBuilder _ trailing: () -> some View) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: file.isFolder ? "folder.fill" : FileKind(file.name).symbol).font(.title3).foregroundStyle(Look.blue)
-                .frame(width: 42, height: 42).background(Look.blue.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            Tile(symbol: file.isFolder ? "folder.fill" : FileKind(file.name).symbol, color: file.isFolder ? Look.tint : FileKind(file.name).color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.name).fontWeight(.medium).lineLimit(2)
                 Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -262,7 +328,6 @@ struct FileCard: View {
             trailing()
         }
         .padding(12).contentShape(Rectangle())
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
     }
 
     /// Reads the picture at screen size, so a big photo does not fill the memory.

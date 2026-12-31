@@ -21,7 +21,7 @@ struct BimoMobileApp: App {
                 root
                 #endif
             }
-            .tint(Look.blue)
+            .tint(Look.tint)
             .onOpenURL { url in
                 // From a tapped alert: bimo://task/<id>
                 if url.host() == "task", let id = UUID(uuidString: url.lastPathComponent) { client.wanted = id }
