@@ -58,7 +58,7 @@ struct FinishTaskTool: AgentTool {
     var schema: JSONValue {
         Schema.object([
             "outcome": Schema.enumeration(["completed", "partial", "failed"], "How the task went."),
-            "summary": Schema.string("What you did and found, in 2 to 5 sentences."),
+            "summary": Schema.string("Shown to the user as the result. If they asked a question, the answer itself, complete, as short lines. Otherwise what you did and found, in 2 to 5 sentences."),
             "decisions": Schema.array(["type": "string"], "Important choices you made and why."),
             "next_steps": Schema.array(["type": "string"], "What remains, or what the user could do next."),
             "needs_user_input": Schema.boolean("True if you need an answer or a decision from the user."),

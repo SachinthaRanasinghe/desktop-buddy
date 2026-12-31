@@ -12,6 +12,10 @@ final class BuddyWindowController {
 
     /// Called when the cursor comes to rest on Bimo.
     var onPetted: (() -> Void)?
+    /// Called when the user clicks on Bimo. The click also reaches whatever is under him.
+    var onClicked: (() -> Void)?
+    /// While the task popup is open under Bimo, a bubble would cover it.
+    var bubbleHidden = false { didSet { if bubbleHidden { bubble.clear() } } }
     /// Screen x of the focus timer in the menu bar, if it is showing.
     var focusSpotScreenX: (() -> CGFloat?)?
 
@@ -22,6 +26,7 @@ final class BuddyWindowController {
     private var pointsPerUnit: CGFloat = 13
     private var menuBarHeight: CGFloat = 0
     private var mouseTimer: Timer?
+    private var clickMonitor: Any?
     private var screenObserver: NSObjectProtocol?
     private var lastMouse = CGPoint(x: -1, y: -1)
     private var wantsVisible = false
@@ -93,6 +98,8 @@ final class BuddyWindowController {
         sceneView.isPlaying = false
         mouseTimer?.invalidate()
         mouseTimer = nil
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
         bubble.clear()
     }
 
@@ -186,6 +193,7 @@ final class BuddyWindowController {
 
     private func bubbleChanged(_ text: String?) {
         if text != nil {
+            guard !bubbleHidden else { return }
             positionBubble()
             bubblePanel.orderFrontRegardless()
         } else {
@@ -220,7 +228,23 @@ final class BuddyWindowController {
         }
         RunLoop.main.add(timer, forMode: .common)
         mouseTimer = timer
+        // Hears about clicks in other apps without taking them. Unlike key presses, this needs no permission.
+        guard clickMonitor == nil else { return }
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isOnBimo(NSEvent.mouseLocation) else { return }
+                self.onClicked?()
+            }
+        }
     }
+
+    private func isOnBimo(_ point: CGPoint) -> Bool {
+        panel.isVisible && point.y >= panel.frame.minY - 3 && point.y <= panel.frame.maxY + 1
+            && abs(point.x - bimoScreenX) < 0.8 * pointsPerUnit + 4
+    }
+
+    /// Just under Bimo's feet, where the task popup hangs. Nil while he is hidden.
+    var popupAnchor: CGPoint? { panel.isVisible ? CGPoint(x: bimoScreenX, y: panel.frame.minY - 4) : nil }
 
     private func tick() {
         guard panel.isVisible else { return }

@@ -186,6 +186,7 @@ Bimo's AI gives the work to Claude Code, runs the result, looks at it, and sends
 - **Hard gates** (Trash, system settings, sending, submitting, publishing, buying) are asked every time and can never be remembered. Nothing is ever erased: removals go to the Trash, and nothing is overwritten unless asked.
 - **Untrusted content.** File text is treated as data. The prompt says so, and the gates hold even if a model is fooled.
 - **Secrets.** Secrets are redacted from logs, reports, step records and tool results sent to the model.
+- **Quick popup** (`QuickTask.swift`). Opens under Bimo on a click or ⌃⌥B. It follows one task: request, current step, permission questions, result. If you close it while the task runs, it comes back for a question or the result, without taking the keyboard. Esc closes it. Clicks on Bimo are noticed with a global mouse monitor, so they still reach the menu bar under him.
 - **Stop.** ⌃⌥. or Stop All cancels the running task within one step and pauses the queue. Pause keeps a task resumable.
 - While a task runs, the Mac is kept from idle-sleeping.
 

@@ -21,6 +21,7 @@ final class AgentController {
 
     @ObservationIgnored private weak var coordinator: BuddyCoordinator?
     @ObservationIgnored private var window: AgentWindowController?
+    @ObservationIgnored private var quick: QuickTaskController?
     @ObservationIgnored private var lastSpoken = Date.distantPast
     @ObservationIgnored private var care: Timer?
     @ObservationIgnored private var network: NWPathMonitor?
@@ -100,6 +101,7 @@ final class AgentController {
         scheduler?.start()
         startCare()
         registerHotKeys()
+        coordinator?.buddy.onClicked = { [weak self] in self?.toggleQuickTask() }
     }
 
     /// Looks after long work: continues tasks after a lost connection or sleep, and gives way when the Mac is out of memory.
@@ -164,6 +166,8 @@ final class AgentController {
         HotKeyCenter.shared.unregisterAll()
         if let browser { Task { await browser.shutdown() } }
         window?.close()
+        quick?.hide()
+        coordinator?.buddy.onClicked = nil
         coordinator?.setAgentWorking(false)
     }
 
@@ -207,7 +211,7 @@ final class AgentController {
     // MARK: Hot keys
 
     private func registerHotKeys() {
-        HotKeyCenter.shared.register(id: 1, keyCode: kVK_ANSI_B) { [weak self] in self?.showWindow(focusComposer: true) }
+        HotKeyCenter.shared.register(id: 1, keyCode: kVK_ANSI_B) { [weak self] in self?.toggleQuickTask() }
         HotKeyCenter.shared.register(id: 2, keyCode: kVK_ANSI_Period) { [weak self] in self?.stopAll() }
     }
 
@@ -217,6 +221,17 @@ final class AgentController {
         guard settings.enabled, let engine else { openSettings(); return }
         if window == nil { window = AgentWindowController(controller: self, engine: engine) }
         window?.show(focusComposer: focusComposer)
+    }
+
+    /// The small popup under Bimo: give a task, follow it, see the result.
+    func toggleQuickTask() {
+        guard settings.enabled, let engine else { openSettings(); return }
+        if quick == nil {
+            let quick = QuickTaskController(controller: self, engine: engine) { [weak self] in self?.coordinator?.buddy.popupAnchor }
+            quick.onVisibility = { [weak self] in self?.coordinator?.buddy.bubbleHidden = $0 }
+            self.quick = quick
+        }
+        quick?.toggle()
     }
 
     func stopAll() {
@@ -253,6 +268,7 @@ final class AgentController {
     // MARK: Bimo's side
 
     private func handle(_ event: AgentEvent) {
+        quick?.handle(event)
         guard let coordinator else { return }
         switch event {
         case .started(let task):
@@ -261,7 +277,7 @@ final class AgentController {
         case .progress(_, let message, let speak):
             if speak && settings.speakProgress { self.speak(message, important: false) }
         case .needsPermission(let task, _):
-            coordinator.sayAgentLine("I need your OK before I continue. It's in my task list.", important: true)
+            coordinator.sayAgentLine("I need your OK before I continue. Click me to answer.", important: true)
             NSSound.beep()
             if task.routineID != nil { notify("Bimo needs your OK", task.title) }
         case .finished(let task):

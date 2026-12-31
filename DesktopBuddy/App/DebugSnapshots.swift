@@ -88,7 +88,17 @@ enum DebugSnapshots {
         write(settings, size: CGSize(width: 560, height: 1250), to: url.appendingPathComponent("agent-settings.png"))
         let agentSettings = AgentSettingsView(controller: agent).frame(width: 520, height: 1500).background(Color(nsColor: .windowBackgroundColor))
         write(agentSettings, size: CGSize(width: 520, height: 1500), to: url.appendingPathComponent("agent-settings-full.png"))
+        func quick(_ name: String, _ prepare: (QuickTaskModel) -> Void) {
+            let model = QuickTaskModel(engine: engine) { _ in nil }
+            prepare(model)
+            let view = QuickTaskView(model: model, close: {}, openAll: {}, openSettings: {}, resized: { print("quick-\(name) height \($0)") })
+            write(view, size: CGSize(width: QuickTaskController.width, height: 460), to: url.appendingPathComponent("quick-\(name).png"))
+        }
+        quick("question") { $0.show(waiting.id) }
         gate.denyAll(taskID: waiting.id)
+        quick("ask") { _ in }
+        quick("progress") { $0.show(waiting.id) }
+        quick("result") { $0.show(done.id) }
     }
 
     private static func write<V: View>(_ view: V, size: CGSize, to url: URL) {

@@ -121,7 +121,7 @@ struct AgentView: View {
             return "\(task.status.title): \(task.title)" + (task.providerName.map { " · \($0)" } ?? "")
         }
         let queued = engine.tasks.filter { $0.status == .queued }.count
-        return queued > 0 ? "\(queued) queued" : "Ready. Press ⌃⌥B anywhere to give Bimo a task."
+        return queued > 0 ? "\(queued) queued" : "Ready. Click Bimo or press ⌃⌥B to give him a task."
     }
 }
 
@@ -443,9 +443,11 @@ private struct ReportView: View {
 
 // MARK: - Permission prompt
 
-private struct PermissionCard: View {
+struct PermissionCard: View {
     let prompt: PermissionPrompt
     let paths: PathPolicy
+    /// For the small popup: the title is already above it, and the buttons need two rows.
+    var compact = false
     let answer: (PermissionDecision) -> Void
 
     var body: some View {
@@ -467,7 +469,19 @@ private struct PermissionCard: View {
                     }
                 }
             }
-            HStack {
+            if compact && !prompt.hasHardGate {
+                HStack {
+                    Button("Allow for This Task") { answer(.allowForTask) }.buttonStyle(.borderedProminent)
+                    Button("Allow Once") { answer(.allowOnce) }
+                    Spacer()
+                }
+                HStack {
+                    Button("Always Allow Here") { answer(.allowAlways) }
+                        .help("Remember this for these folders. You can take it back in the Permissions tab.")
+                    Spacer()
+                    Button("Don't Allow", role: .destructive) { answer(.deny) }
+                }
+            } else { HStack {
                 Button("Don't Allow", role: .destructive) { answer(.deny) }
                 Spacer()
                 if prompt.hasHardGate {
@@ -479,7 +493,7 @@ private struct PermissionCard: View {
                     Button("Always Allow Here") { answer(.allowAlways) }
                         .help("Remember this for these folders. You can take it back in the Permissions tab.")
                 }
-            }
+            } }
         }
         .padding(14)
         .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))

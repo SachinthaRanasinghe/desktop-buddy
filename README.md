@@ -31,7 +31,7 @@ He cheers you on during focus sessions, celebrates finished tasks, and reminds y
 - A tiny glossy "gumdrop" robot with a glass face and glowing LED eyes, in real 3D (SceneKit)
 - Stays inside the menu bar strip, so window buttons and app content are never covered
 - Plays in the middle of the bar, away from app menus and status icons: walks, runs, hops, spins, dances, sits, stretches, waves, kicks a ball
-- Never blocks a click. Every click passes through him.
+- Never blocks a click. Every click passes through him, even the one that opens his task popup in Agent mode.
 - Rest your cursor on him and he stops, looks up, waves and says hi
 - His eyes follow your cursor when it is nearby
 - Speech bubbles appear briefly just under the menu bar, and let clicks through too
@@ -65,7 +65,7 @@ He cheers you on during focus sessions, celebrates finished tasks, and reminds y
 Bimo can also do real tasks on your Mac: organize folders, read documents, research on the web, and create Word, PDF, Excel, CSV and Markdown files, with a verified report at the end.
 
 - Off by default. Turn it on in Settings, Agent tab, and choose an AI provider. The default is free: a model that runs on your Mac through Ollama, with no account or key (Settings downloads it for you). Online providers also work: the Anthropic API or any OpenAI-compatible API, such as OpenRouter or OpenAI. Their keys are stored in the macOS Keychain.
-- Give a task with **⌃⌥B** from anywhere, or from the menu bar panel (Tasks…). Stop everything with **⌃⌥.**
+- Click Bimo, or press **⌃⌥B** anywhere, and a small popup opens under him. Type the task and press Return. The popup shows what he is doing, asks for permission and shows the result. All tasks and their details are in the task window (Tasks… in the menu bar panel). Stop everything with **⌃⌥.**
 - Bimo asks before reading or changing your folders. Trash and anything that sends, submits, publishes or buys is asked every time.
 - Outputs and reports go to `~/Documents/Bimo/Tasks/<date> <task>/`.
 - **Web research** happens in Bimo's own Chrome profile, never your personal one. Sign in there only to sites you want Bimo to use. Bimo never types passwords or payment details, asks every time before anything that sends, submits, applies or buys, and only reads on LinkedIn. Requires Google Chrome.
