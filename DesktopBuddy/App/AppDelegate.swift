@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                            store: DataStore(fileURL: DataStore.defaultFileURL()))
         #if DEBUG
         if AgentCommandLine.runIfRequested() { return }
+        if LoginItem.runIfRequested() { exit(0) }
         #endif
         let agent = AgentController(coordinator: coordinator)
         let settingsWindow = SettingsWindowController(coordinator: coordinator, agent: agent)

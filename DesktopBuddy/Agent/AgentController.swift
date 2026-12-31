@@ -19,6 +19,7 @@ final class AgentController {
     private(set) var scheduler: Scheduler?
     /// The way in for paired iPhones; closed unless turned on in Settings.
     private(set) var remote: RemoteHost?
+    @ObservationIgnored private var awake: StayAwake?
     /// Last provider problem, shown in the task window.
     private(set) var setupProblem: String?
 
@@ -98,11 +99,20 @@ final class AgentController {
             self.remote = remote
             let alerts = PhoneAlerts(topic: { [weak self] in self?.settings.alertTopic }, isAppOpen: { [weak remote] in remote?.connected.isEmpty == false },
                                      isWaiting: { [weak engine] id in engine?.gate.pending.contains { $0.id == id } == true },
+                                     hasAnswered: { [weak remote] in remote?.heard(since: $0) == true },
                                      log: { [weak engine] in engine?.log.add(.error, $0) })
             self.alerts = alerts
             remote.alertTopic = { [weak self] in self?.settings.alertTopic }
             remote.setAlerts = { [weak self] in self?.setPhoneAlerts($0) }
             remote.testAlert = { await alerts.test() }
+            let awake = StayAwake()
+            awake.onChange = { [weak remote] in remote?.sendMacState() }
+            self.awake = awake
+            remote.macState = { [weak self, weak awake] in
+                guard let self, let awake else { return nil }
+                return RemoteMac(staysAwake: self.settings.remoteAwake, isPluggedIn: awake.isPluggedIn, battery: awake.battery, opensAtLogin: LoginItem.isEnabled)
+            }
+            remote.setAwake = { [weak self] in self?.setStayAwake($0) }
             Notifier.shared.onOpen = { [weak self] in self?.showWindow() }
             engine.log.add(.system, "Agent mode turned on")
             let interrupted = engine.tasks.filter { $0.status == .interrupted }.count
@@ -159,6 +169,7 @@ final class AgentController {
     }
 
     private func takeCare() {
+        updateAwake()   // an iPhone may have been paired or removed
         engine?.resumeDue(online: online)
         lowMemoryChecks = Self.isOutOfMemory() ? lowMemoryChecks + 1 : 0
         // A short peak while a model loads is normal; a minute of it is not.
@@ -174,6 +185,7 @@ final class AgentController {
     private func deactivate() {
         stopCare()
         remote?.stop()
+        awake?.isWanted = false
         scheduler?.stop()
         if let engine {
             engine.stopAll()
@@ -208,6 +220,19 @@ final class AgentController {
 
     func remoteSettingsChanged() {
         if settings.remoteEnabled { remote?.start() } else { remote?.stop() }
+        updateAwake()
+    }
+
+    func setStayAwake(_ on: Bool) {
+        guard on != settings.remoteAwake else { return }
+        settings.remoteAwake = on
+        updateAwake()
+        engine?.log.add(.system, on ? "This Mac stays awake for the iPhone while it is plugged in" : "This Mac may sleep again while the iPhone is away")
+        remote?.sendMacState()
+    }
+
+    private func updateAwake() {
+        awake?.isWanted = settings.enabled && settings.remoteEnabled && settings.remoteAwake && remote?.devices.all.isEmpty == false
     }
 
     /// A new topic each time, so turning alerts off and on locks out anyone who knew the old one.

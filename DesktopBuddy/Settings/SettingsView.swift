@@ -4,8 +4,6 @@ struct SettingsView: View {
     let coordinator: BuddyCoordinator
     let agent: AgentController?
     @Bindable var settings: SettingsStore
-    @State private var launchAtLogin = LoginItem.isEnabled
-    @State private var loginMessage = LoginItem.statusText
     @State private var confirmClear = false
     @State private var section: SettingsSection = .companion
 
@@ -92,16 +90,7 @@ struct SettingsView: View {
                 .disabled(!settings.soundEnabled)
             }
             Section("System") {
-                Toggle("Open at login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, enabled in
-                        if let error = LoginItem.set(enabled) {
-                            loginMessage = error
-                            launchAtLogin = LoginItem.isEnabled
-                        } else {
-                            loginMessage = LoginItem.statusText
-                        }
-                    }
-                Text(loginMessage).font(.caption).foregroundStyle(.secondary)
+                LoginToggle()
             }
         }
         .formStyle(.grouped)

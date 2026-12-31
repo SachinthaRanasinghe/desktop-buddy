@@ -540,7 +540,7 @@ private final class RemotePair {
 
     @Test func codesAndAddresses() {
         #expect(RemotePairing(code: "hello") == nil && RemotePairing(code: "BIMO1:e30=") == nil)
-        #expect(MacAddresses.isTailscale("100.101.2.3") && !MacAddresses.isTailscale("100.200.2.3") && !MacAddresses.isTailscale("192.168.1.4"))
+        #expect(NetworkAddresses.isTailscale("100.101.2.3") && !NetworkAddresses.isTailscale("100.200.2.3") && !NetworkAddresses.isTailscale("192.168.1.4"))
         #expect(MacAddresses.tailscale(in: ["a.local", "192.168.1.4", "100.64.0.9"]) == "100.64.0.9")
         #expect(!MacAddresses.hosts().contains("127.0.0.1"))
         #expect(RemoteSettingsView.qr(String(repeating: "x", count: 500)) != nil)

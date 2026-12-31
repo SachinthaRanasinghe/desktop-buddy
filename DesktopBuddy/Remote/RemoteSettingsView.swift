@@ -62,15 +62,18 @@ struct RemoteSettingsView: View {
                 }
                 Section {
                     if let address = MacAddresses.tailscale(in: hosts) {
-                        Label("Works from anywhere, through Tailscale (\(address))", systemImage: "globe").foregroundStyle(.green)
+                        check(true, "Tailscale is on (\(address))", "Also turn it on on the iPhone. Then it works from anywhere.")
                     } else {
-                        Label("Works on this Wi-Fi only", systemImage: "wifi")
-                        Text("To reach your Mac from other networks, install Tailscale on this Mac and on the iPhone and sign in to both with the same account. It is free for personal use. Then open the app once on this Wi-Fi, and it learns the new address.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        check(false, "Works on this Wi-Fi only", "Install Tailscale on this Mac and on the iPhone and sign in to both with the same account. It is free for personal use. Then open Bimo on the iPhone once while you are on this Wi-Fi.")
                         Link("Get Tailscale", destination: URL(string: "https://tailscale.com/download")!)
                     }
+                    Toggle(isOn: Binding(get: { settings.remoteAwake }, set: { controller.setStayAwake($0) })) {
+                        Text("Keep this Mac awake while it is plugged in")
+                        Text("A sleeping Mac cannot be reached. The screen still turns off. Leave the lid open: closing it puts the Mac to sleep.")
+                    }
+                    LoginToggle()
                 } header: { Text("Away from home") } footer: {
-                    Text("Your Mac must be awake, online and logged in, with Bimo running.")
+                    Text("Your Mac must be online and logged in, with Bimo running.")
                 }
             }
         }
@@ -81,6 +84,15 @@ struct RemoteSettingsView: View {
         .confirmationDialog("Remove \(removing?.name ?? "this iPhone")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             Button("Remove", role: .destructive) { if let removing { remote?.remove(removing.id) } }
         } message: { Text("It can no longer reach Bimo. You can pair it again later.") }
+    }
+
+    private func check(_ good: Bool, _ title: String, _ more: String?) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let more { Text(more).font(.caption).foregroundStyle(.secondary) }
+            }
+        } icon: { Image(systemName: good ? "checkmark.circle.fill" : "exclamationmark.circle").foregroundStyle(good ? Color.green : .orange) }
     }
 
     @ViewBuilder private func status(_ remote: RemoteHost) -> some View {

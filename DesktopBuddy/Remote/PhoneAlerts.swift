@@ -15,15 +15,18 @@ final class PhoneAlerts {
     /// The app is open on the iPhone and shows everything itself.
     private let isAppOpen: () -> Bool
     private let isWaiting: (UUID) -> Bool
+    /// The app has answered since then. Without an answer the iPhone may have lost its signal.
+    private let hasAnswered: (Date) -> Bool
     private let log: (String) -> Void
     private let post: (URLRequest) async throws -> Int
     /// Questions answered within this time (at the Mac or in the app) need no alert.
     var questionDelay: Double = 4
     var retryDelay: Double = 10
+    var answerTime: Double = 10
 
-    init(topic: @escaping () -> String?, isAppOpen: @escaping () -> Bool, isWaiting: @escaping (UUID) -> Bool, log: @escaping (String) -> Void = { _ in },
+    init(topic: @escaping () -> String?, isAppOpen: @escaping () -> Bool, isWaiting: @escaping (UUID) -> Bool, hasAnswered: @escaping (Date) -> Bool = { _ in true }, log: @escaping (String) -> Void = { _ in },
          post: @escaping (URLRequest) async throws -> Int = PhoneAlerts.send) {
-        self.topic = topic; self.isAppOpen = isAppOpen; self.isWaiting = isWaiting; self.log = log; self.post = post
+        self.topic = topic; self.isAppOpen = isAppOpen; self.isWaiting = isWaiting; self.hasAnswered = hasAnswered; self.log = log; self.post = post
     }
 
     /// Whoever knows the name can read the alerts, so it cannot be guessed.
@@ -54,12 +57,18 @@ final class PhoneAlerts {
 
     func handle(_ event: AgentEvent) {
         guard topic() != nil, let alert = Self.alert(for: event) else { return }
+        let happened = Date.now
         Task {
             if case .needsPermission(_, let prompt) = event {
                 try? await Task.sleep(for: .seconds(questionDelay))
                 guard isWaiting(prompt.id) else { return }
             }
-            guard !isAppOpen() else { return }
+            if isAppOpen() {
+                let end = Date.now.addingTimeInterval(answerTime)
+                while !hasAnswered(happened), Date.now < end { try? await Task.sleep(for: .milliseconds(200)) }
+                guard !hasAnswered(happened) else { return }
+                if case .needsPermission(_, let prompt) = event, !isWaiting(prompt.id) { return }
+            }
             _ = await send(alert)
         }
     }

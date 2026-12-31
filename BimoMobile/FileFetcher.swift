@@ -24,6 +24,10 @@ final class FileFetcher {
     /// Stopped because the app had to; they go on when it is back.
     @ObservationIgnored private var paused: Set<String> = []
     @ObservationIgnored var onIdle: () -> Void = {}
+    /// A download broke off on the way and should go on.
+    @ObservationIgnored var onBroken: (String) -> Void = { _ in }
+    /// Breaks in a row without anything new arriving.
+    @ObservationIgnored private var breaks: [String: Int] = [:]
 
     /// For the screen: something is on its way.
     var isLoading: Bool { states.values.contains { if case .loading = $0 { true } else { false } } }
@@ -64,14 +68,17 @@ final class FileFetcher {
 
     /// iOS is about to stop the app. What has arrived is kept.
     func pauseAll() {
-        paused = Set(running.keys)
-        for path in paused { end(path, .failed("The download stopped. It goes on when your Mac is connected.")) }
+        let stopped = Set(running.keys)
+        paused.formUnion(stopped)
+        for path in stopped { end(path, .failed("The download stopped. It goes on when your Mac is connected.")) }
     }
 
     func takePaused() -> Set<String> {
         defer { paused = [] }
         return paused
     }
+
+    func isPaused(_ path: String) -> Bool { paused.contains(path) }
 
     /// The copy from before, for when the Mac cannot be reached.
     private func copy(_ path: String) -> URL? {
@@ -82,6 +89,7 @@ final class FileFetcher {
 
     func fetch(_ path: String, from pairing: RemotePairing?, host: String?, device: String) {
         guard running[path] == nil else { return }
+        paused.remove(path)
         #if DEBUG
         if isExample { return }
         #endif
@@ -112,6 +120,7 @@ final class FileFetcher {
             if let info {
                 do { try handle?.write(contentsOf: data) } catch { self.end(path, .failed("The file could not be stored. Is the iPhone full?")); return }
                 got += Int64(data.count)
+                self.breaks[path] = nil
                 if got >= info.size { finish(info, place.appendingPathComponent("part")) }
                 else {
                     // Not for every part: that would redraw the screen hundreds of times a second.
@@ -139,7 +148,16 @@ final class FileFetcher {
         }
         link.onEnd = { [weak self, weak link] _ in
             guard let self, self.running[path] === link else { return }
-            self.end(path, .failed("The connection was lost. Tap to go on."))
+            // On the move this is normal: go on where it stopped, but not for ever.
+            self.breaks[path, default: 0] += 1
+            guard self.breaks[path]! <= 3 else {
+                self.breaks[path] = nil
+                self.end(path, .failed("The connection was lost. Tap to go on."))
+                return
+            }
+            self.paused.insert(path)
+            self.end(path, .failed("The connection was lost. It goes on by itself when your Mac is connected."))
+            self.onBroken(path)
         }
         link.start()
     }

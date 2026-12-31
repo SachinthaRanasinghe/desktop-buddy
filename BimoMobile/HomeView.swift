@@ -15,6 +15,9 @@ struct HomeView: View {
         NavigationStack(path: $path) {
             List {
                 if case .offline(let why) = client.status { offline(why) }
+                if let date = AppExpiry.date, AppExpiry.isSoon(date) {
+                    Label("This app stops working \(date.formatted(.relative(presentation: .named))). Install it again from your Mac before then.", systemImage: "clock.badge.exclamationmark").foregroundStyle(.orange)
+                }
                 ForEach(client.prompts) { prompt in
                     PromptCard(prompt: prompt, client: client).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
@@ -159,8 +162,29 @@ struct MacView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirm = false
 
-    private var throughTailscale: Bool { client.host.map { $0.hasPrefix("100.") } ?? false }
-    private var hasTailscale: Bool { client.pairing?.hosts.contains { $0.hasPrefix("100.") } ?? false }
+    private var throughTailscale: Bool { client.host.map(NetworkAddresses.isTailscale) ?? false }
+    private var macHasTailscale: Bool { client.pairing?.hosts.contains(where: NetworkAddresses.isTailscale) ?? false }
+    /// Read again when the connection changes, so coming back from the Tailscale app updates it.
+    private var phoneHasTailscale: Bool { _ = client.status; return NetworkAddresses.own().contains(where: NetworkAddresses.isTailscale) }
+
+    private func check(_ good: Bool, _ title: String, _ more: String? = nil) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let more { Text(more).font(.footnote).foregroundStyle(.secondary) }
+            }
+        } icon: { Image(systemName: good ? "checkmark.circle.fill" : "exclamationmark.circle").foregroundStyle(good ? .green : .orange) }
+    }
+
+    @ViewBuilder private func macChecks(_ mac: RemoteMac) -> some View {
+        Toggle(isOn: Binding(get: { mac.staysAwake }, set: { client.setAwake($0) })) {
+            Text("Keep the Mac awake")
+            Text("While it is plugged in. Its screen still turns off.")
+        }
+        .disabled(client.status != .connected)
+        check(mac.isPluggedIn, mac.isPluggedIn ? "The Mac is plugged in" : "The Mac runs on battery\(mac.battery.map { " (\($0)%)" } ?? "")", mac.isPluggedIn ? "Leave its lid open: closing it puts it to sleep." : "It will fall asleep. Plug it in before you leave, with the lid open.")
+        if !mac.opensAtLogin { check(false, "Bimo doesn't open by itself after a restart", "Turn on “Open at login” on the Mac, in Bimo's Settings, iPhone tab.") }
+    }
 
     var body: some View {
         NavigationStack {
@@ -170,10 +194,13 @@ struct MacView: View {
                     LabeledContent("Status") { ConnectionBadge(client: client) }
                     if client.status == .connected { LabeledContent("Through", value: throughTailscale ? "Tailscale" : "Local network") }
                 }
-                Section("Away from home") {
-                    if hasTailscale { Label("Works from anywhere while Tailscale is on, on both devices.", systemImage: "globe") }
-                    else { Label("Works on your Mac's Wi-Fi only. Install Tailscale on both devices to reach it from anywhere, then open this app once on that Wi-Fi.", systemImage: "wifi") }
-                    Text("Your Mac must be awake, online and logged in, with Bimo running.").foregroundStyle(.secondary)
+                Section {
+                    check(macHasTailscale, macHasTailscale ? "Tailscale is on the Mac" : "Tailscale is not on the Mac yet", macHasTailscale ? nil : "Install it there, sign in, then open this app once on the Mac's Wi-Fi.")
+                    check(phoneHasTailscale, phoneHasTailscale ? "Tailscale is on on this iPhone" : "Tailscale is off on this iPhone", phoneHasTailscale ? nil : "Get it from the App Store, sign in with the same account as on the Mac, and turn it on.")
+                    if let mac = client.macState { macChecks(mac) }
+                } header: { Text("Away from home") } footer: { Text("When everything here is green, Bimo works from anywhere.") }
+                if let date = AppExpiry.date {
+                    Section { check(!AppExpiry.isSoon(date), "This app works until \(date.formatted(date: .abbreviated, time: .shortened))", "With a free Apple account it has to be installed again every 7 days, from the Mac.") }
                 }
                 Section {
                     Button("Forget This Mac", role: .destructive) { confirm = true }

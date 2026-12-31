@@ -44,6 +44,8 @@ final class RemoteLink {
         tcp.keepaliveInterval = 5
         tcp.keepaliveCount = 3
         tcp.connectionTimeout = 10
+        // Something sent that never arrives: give up instead of trying for minutes.
+        tcp.connectionDropTime = 25
         tcp.noDelay = true
         let parameters = NWParameters(tls: tls, tcp: tcp)
         parameters.allowLocalEndpointReuse = true

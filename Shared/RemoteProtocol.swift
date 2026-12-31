@@ -4,7 +4,7 @@ import Foundation
 /// What Bimo on the Mac and the iPhone app say to each other. Compiled into both.
 enum Remote {
     /// Raised when old and new apps can no longer understand each other.
-    static let version = 3
+    static let version = 4
     static let defaultPort: UInt16 = 47133
 
     static func newKey() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
@@ -74,6 +74,10 @@ enum RemoteAction: Codable, Equatable {
     /// Alerts through ntfy while the app is closed. The answer is the event `alerts`.
     case setAlerts(Bool)
     case testAlert
+    /// Is the Mac still there? Also tells the Mac that the app has shown what it was sent last.
+    case ping
+    /// Keep the Mac awake while it is plugged in. The answer is the event `mac`.
+    case setAwake(Bool)
     /// What is in a folder; nil for the places to start from.
     case list(String?)
 }
@@ -101,9 +105,18 @@ enum RemoteEvent: Codable, Equatable {
     case detail(RemoteDetail)
     /// The ntfy topic the Mac sends alerts to; nil when they are off.
     case alerts(topic: String?)
+    case mac(RemoteMac)
     case folder(id: Int, RemoteFolder)
     /// The answer to `fetch`. The file's bytes from `offset` on follow, as plain data.
     case file(RemoteFileInfo)
+}
+
+/// What decides whether the Mac can be reached later.
+struct RemoteMac: Codable, Equatable {
+    var staysAwake: Bool
+    var isPluggedIn: Bool
+    var battery: Int?
+    var opensAtLogin: Bool
 }
 
 nonisolated struct RemoteFolder: Codable, Equatable, Sendable {

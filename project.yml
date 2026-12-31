@@ -87,6 +87,7 @@ targets:
       # The iPhone's connection logic, tested against the real Mac side.
       - path: BimoMobile/BimoClient.swift
       - path: BimoMobile/FileFetcher.swift
+      - path: BimoMobile/AppExpiry.swift
     dependencies:
       - target: DesktopBuddy
     settings:

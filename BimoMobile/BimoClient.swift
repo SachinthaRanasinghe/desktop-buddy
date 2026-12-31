@@ -47,6 +47,8 @@ final class BimoClient {
     private(set) var waiting: [Waiting] = []
     /// The ntfy topic the Mac sends alerts to; nil when they are off.
     private(set) var alertTopic: String?
+    /// Whether the Mac can be reached later: awake, plugged in.
+    private(set) var macState: RemoteMac?
     /// Conversations, newest first.
     private(set) var threads: [RemoteThread] = []
     /// A task to show, from a tapped alert.
@@ -72,6 +74,13 @@ final class BimoClient {
     /// Waiting requests now on their way.
     @ObservationIgnored private var sending: Set<UUID> = []
     @ObservationIgnored var retryDelays: [Double] = [1, 2, 4, 8, 15]
+    /// How often to ask whether the Mac is still there, and how long an answer may take.
+    @ObservationIgnored var pulse: (every: Double, patience: Double) = (15, 8)
+    @ObservationIgnored private var heart: Task<Void, Never>?
+    @ObservationIgnored private var heardAt = Date.distantPast
+    @ObservationIgnored private var monitor: NWPathMonitor?
+    @ObservationIgnored private var network: NWPath?
+    @ObservationIgnored private var isOnline = true
 
     init(deviceName: String, pairing: RemotePairing?, savePairing: @escaping (RemotePairing?) -> Bool, cacheURL: URL?,
          filesFolder: URL = FileManager.default.temporaryDirectory.appendingPathComponent("bimo-files")) {
@@ -80,6 +89,14 @@ final class BimoClient {
         self.pairing = pairing
         self.savePairing = savePairing
         self.cacheURL = cacheURL
+        files.onBroken = { [weak self] path in
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self else { return }
+                // Not connected either: `ready` goes on with it.
+                if self.status == .connected, self.files.isPaused(path) { self.fetch(path) }
+            }
+        }
         guard pairing != nil else { return }
         isPaired = true
         status = .connecting
@@ -128,7 +145,7 @@ final class BimoClient {
         disconnect()
         _ = savePairing(nil)
         pairing = nil
-        tasks = []; threads = []; prompts = []; details = [:]; waiting = []; host = nil; alertTopic = nil; wanted = nil
+        tasks = []; threads = []; prompts = []; details = [:]; waiting = []; host = nil; alertTopic = nil; macState = nil; wanted = nil
         isRefused = false
         failures = 0
         files.removeAll()
@@ -148,6 +165,7 @@ final class BimoClient {
     /// The app came to the front.
     func start() {
         active = true
+        watchNetwork()
         guard pairing != nil, link == nil, attempts.isEmpty, !isRefused else { return }
         failures = 0
         connect()
@@ -156,6 +174,9 @@ final class BimoClient {
     /// The app went to the background: iOS would cut the connection anyway.
     func stop() {
         active = false
+        monitor?.cancel()
+        monitor = nil
+        network = nil
         disconnect()
         if pairing != nil, !isRefused { status = .connecting }
     }
@@ -167,6 +188,7 @@ final class BimoClient {
     }
 
     private func disconnect() {
+        heart?.cancel()
         retry?.cancel()
         retry = nil
         attempts.values.forEach { $0.onEnd = { _ in }; $0.cancel() }
@@ -185,13 +207,72 @@ final class BimoClient {
         open.forEach { $0(nil, "The connection to your Mac was lost. Check the task before you try again.") }
     }
 
+    /// Wi-Fi to mobile data and back: the old connection is usually dead then, but nothing says so.
+    private func watchNetwork() {
+        guard monitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self, weak monitor] path in
+            MainActor.assumeIsolated {
+                guard let self, self.monitor === monitor else { return }
+                let old = self.network
+                self.network = path
+                if let old { if old != path { self.networkChanged(isOnline: path.status == .satisfied) } }
+                else { self.isOnline = path.status == .satisfied }
+            }
+        }
+        self.monitor = monitor
+        monitor.start(queue: .main)
+    }
+
+    func networkChanged(isOnline: Bool) {
+        self.isOnline = isOnline
+        guard active, pairing != nil, !isRefused else { return }
+        if link != nil { check(patience: min(4, pulse.patience)); return }
+        guard isPaired else { return }
+        failures = 0
+        attempts.values.forEach { $0.onEnd = { _ in }; $0.cancel() }
+        attempts = [:]
+        if isOnline { connect() } else { retry?.cancel(); failed(notTrusted: false) }
+    }
+
+    private func beat() {
+        heart?.cancel()
+        heart = Task { [weak self, pulse] in
+            while true {
+                try? await Task.sleep(for: .seconds(pulse.every))
+                guard !Task.isCancelled, let self else { return }
+                self.check(patience: pulse.patience)
+            }
+        }
+    }
+
+    /// Asks the Mac for a sign of life, and starts over when there is none.
+    private func check(patience: Double) {
+        guard status == .connected, let link else { return }
+        let asked = Date.now
+        var isAnswered = false
+        request(.ping) { _, problem in isAnswered = problem == nil }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(patience))
+            guard let self, self.link === link, !isAnswered else { return }
+            // Something else came: perhaps a slow network, perhaps the last thing before it went silent. Ask again.
+            if self.heardAt >= asked { self.check(patience: patience) } else { link.cancel() }
+        }
+    }
+
     /// Tries every known address at once; the first one that answers is used.
     private func connect() {
         guard let pairing, active else { return }
         retry?.cancel()
         if status != .connected, failures == 0 { status = .connecting }
         var notTrusted = false
-        for host in Set(pairing.hosts) {
+        var hosts = Set(pairing.hosts)
+        #if DEBUG
+        // `BIMO_ONLY=tailscale` leaves out the local network, to check the way in from outside.
+        if ProcessInfo.processInfo.environment["BIMO_ONLY"] == "tailscale" { hosts = hosts.filter(NetworkAddresses.isTailscale) }
+        #endif
+        guard !hosts.isEmpty else { failed(notTrusted: false); return }
+        for host in hosts {
             let connection = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: pairing.port) ?? 47133,
                                           using: RemoteLink.parameters(keys: [(pairing.device, pairing.key)]))
             let link = RemoteLink(connection, limit: 8_388_608)
@@ -228,12 +309,24 @@ final class BimoClient {
             return
         }
         if notTrusted { refused("This iPhone is not paired with your Mac any more. Pair it again."); return }
-        status = .offline("Can't reach \(pairing?.mac ?? "your Mac"). It may be asleep, offline, or Bimo may not be running.")
+        status = .offline(Self.whyOffline(pairing?.mac ?? "your Mac", isOnline: isOnline, macHas: pairing?.hosts.contains(where: NetworkAddresses.isTailscale) ?? false,
+                                          phoneHas: NetworkAddresses.own().contains(where: NetworkAddresses.isTailscale), macState))
         tryLater()
+    }
+
+    /// What the user can do about it. `macHas` and `phoneHas` are about Tailscale.
+    static func whyOffline(_ mac: String, isOnline: Bool, macHas: Bool, phoneHas: Bool, _ state: RemoteMac?) -> String {
+        if !isOnline { return "This iPhone has no internet connection." }
+        if !macHas { return "Can't reach \(mac). Away from its Wi-Fi this needs Tailscale. At home, the Mac may be asleep or Bimo may not be running." }
+        if !phoneHas { return "Can't reach \(mac). If you are away from home, turn on Tailscale on this iPhone. Otherwise the Mac may be asleep or Bimo may not be running." }
+        if state?.isPluggedIn == false { return "Can't reach \(mac). It was running on battery, so it is probably asleep." }
+        if state?.staysAwake == false { return "Can't reach \(mac). It is probably asleep. When you are back, turn on “Keep the Mac awake” in Connection." }
+        return "Can't reach \(mac). It may be offline, its lid may be closed, or Bimo or Tailscale may not be running on it."
     }
 
     private func lost(_ ending: RemoteLink.Ending) {
         link = nil
+        heart?.cancel()
         dropReplies()
         if !isPaired {
             forget()
@@ -267,6 +360,7 @@ final class BimoClient {
     // MARK: Messages
 
     private func received(_ data: Data, _ from: RemoteLink, host: String) {
+        if from === link { heardAt = .now }
         guard let event = try? JSONDecoder().decode(RemoteEvent.self, from: data) else {
             if from === link { refused("This app did not understand Bimo on the Mac. Update both.") }
             return
@@ -283,6 +377,10 @@ final class BimoClient {
             attempts = [:]
             request(.hello(version: Remote.version, device: pairing.device, name: deviceName,
                            proof: Remote.proof(key: pairing.key, challenge: challenge, device: pairing.device), fetch: nil))
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(12))
+                if let self, self.link === from, self.status != .connected { from.cancel() }
+            }
         case .welcome(let mac, let hosts, let newKey):
             welcomed(mac: mac, hosts: hosts, newKey: newKey)
         case .refused(let why): if from === link { refused(why) }
@@ -290,6 +388,7 @@ final class BimoClient {
         case .state(let state): apply(state)
         case .detail(let detail): details[detail.id] = detail
         case .alerts(let topic): alertTopic = topic
+        case .mac(let state): macState = state
         case .folder(let id, let folder):
             replies[id] = nil
             folders.removeValue(forKey: id)?(folder)
@@ -319,6 +418,7 @@ final class BimoClient {
     private func ready() {
         failures = 0
         status = .connected
+        beat()
         if !watched.isEmpty { request(.watch(watched)) }
         sendWaiting()
         for path in files.takePaused() { fetch(path) }
@@ -327,6 +427,8 @@ final class BimoClient {
     private func apply(_ state: RemoteState) {
         var all = state.full ? [:] : Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         for id in state.removed { all[id] = nil; details[id] = nil }
+        // The Mac holds back its alert only when it knows that this has arrived.
+        if state.prompts != prompts || state.tasks.contains(where: { $0.status.isFinished }) { request(.ping) }
         for task in state.tasks { all[task.id] = task }
         tasks = all.values.sorted { $0.createdAt > $1.createdAt }
         threads = Self.threads(tasks)
@@ -393,6 +495,7 @@ final class BimoClient {
     func delete(_ task: UUID) { tell(.delete(task)) }
     func delete(_ thread: RemoteThread) { for task in thread.tasks.reversed() { delete(task.id) } }
     func setAlerts(_ on: Bool) { tell(.setAlerts(on)) }
+    func setAwake(_ on: Bool) { tell(.setAwake(on)) }
     /// True when the Mac could send it.
     func testAlert() async -> Bool {
         let why: String? = await withCheckedContinuation { answer in request(.testAlert) { _, problem in answer.resume(returning: problem) } }
@@ -424,7 +527,8 @@ final class BimoClient {
 
     #if DEBUG
     /// Fills the screens without a Mac, for checking layouts.
-    func showExample(_ state: RemoteState, details: [RemoteDetail], status: Status, alertTopic: String? = nil) {
+    func showExample(_ state: RemoteState, details: [RemoteDetail], status: Status, alertTopic: String? = nil, mac: RemoteMac? = nil) {
+        macState = mac
         self.alertTopic = alertTopic
         apply(state)
         self.details = Dictionary(details.map { ($0.id, $0) }, uniquingKeysWith: { $1 })

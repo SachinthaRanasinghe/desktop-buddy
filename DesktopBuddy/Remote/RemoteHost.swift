@@ -18,6 +18,7 @@ final class RemoteHost {
         var sentTasks: [UUID: RemoteTask]?
         var sentState: RemoteState?
         var sentDetails: [UUID: RemoteDetail] = [:]
+        var heard = Date.distantPast
         init(_ link: RemoteLink) { self.link = link }
     }
 
@@ -36,6 +37,8 @@ final class RemoteHost {
     @ObservationIgnored var alertTopic: () -> String? = { nil }
     @ObservationIgnored var setAlerts: (Bool) -> Void = { _ in }
     @ObservationIgnored var testAlert: () async -> String? = { nil }
+    @ObservationIgnored var macState: () -> RemoteMac? = { nil }
+    @ObservationIgnored var setAwake: (Bool) -> Void = { _ in }
 
     @ObservationIgnored private let engine: AgentEngine
     @ObservationIgnored private let macName: String
@@ -225,6 +228,7 @@ final class RemoteHost {
             hello(client, version: version, device: device, name: name, proof: proof, fetch: fetch)
             return
         }
+        client.heard = .now
         var task: UUID?, problem: String?
         switch request.action {
         case .hello: problem = "Already connected."
@@ -244,6 +248,12 @@ final class RemoteHost {
         case .setAlerts(let on):
             setAlerts(on)
             client.link.send(RemoteEvent.alerts(topic: alertTopic()))
+        case .ping:
+            client.link.send(RemoteEvent.reply(id: request.id, task: nil, problem: nil))
+            return
+        case .setAwake(let on):
+            setAwake(on)
+            sendMacState()
         case .testAlert:
             let id = request.id
             Task { client.link.send(RemoteEvent.reply(id: id, task: nil, problem: await testAlert())) }
@@ -301,10 +311,20 @@ final class RemoteHost {
         client.sentTasks = [:]
         connectionsChanged()
         client.link.send(RemoteEvent.alerts(topic: alertTopic()))
+        if let state = macState() { client.link.send(RemoteEvent.mac(state)) }
         push()
     }
 
+    /// An open app has said something since `date`, so it has shown what happened before. A connection can look open for
+    /// a while after the iPhone has lost its signal.
+    func heard(since date: Date) -> Bool { clients.values.contains { $0.sentTasks != nil && $0.heard >= date } }
+
     // MARK: Requests
+
+    func sendMacState() {
+        guard let state = macState() else { return }
+        for client in clients.values where client.sentTasks != nil { client.link.send(RemoteEvent.mac(state)) }
+    }
 
     func sendAlertTopic() {
         for client in clients.values where client.sentTasks != nil { client.link.send(RemoteEvent.alerts(topic: alertTopic())) }

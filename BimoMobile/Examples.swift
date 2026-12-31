@@ -157,7 +157,7 @@ index 4..5 100644
                 .init(id: UUID(), text: "Search ~/Downloads for .pdf files", state: .done), .init(id: UUID(), text: "Move 6 items", note: "6/6 moves confirmed on disk", state: .done)], stepCount: 2,
                 result: "Found **6 PDF invoices** in Downloads, moved them into a new Invoices folder and listed them with their dates in Invoices.xlsx. Two other PDFs were not invoices and were left in place.",
                 warnings: [], nextSteps: [], outputs: [.init(id: UUID(), name: "Invoices.xlsx", place: "~/Documents/Bimo/Tasks/Invoices", symbol: "tablecells", verified: true, path: "/x/Invoices.xlsx", isFolder: false, size: 48_200)], duration: "42s"),
-        ], status: status, alertTopic: "bimo-example-channel")
+        ], status: status, alertTopic: "bimo-example-channel", mac: RemoteMac(staysAwake: example == "mac", isPluggedIn: example == "mac", battery: 64, opensAtLogin: true))
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data("https://example.com/just-a-sample".utf8)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("sample.png")

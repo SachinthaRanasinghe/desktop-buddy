@@ -64,6 +64,8 @@ final class AgentSettings {
     /// Lets paired iPhones give tasks and answer questions.
     var remoteEnabled: Bool { didSet { defaults.set(remoteEnabled, forKey: "agent.remoteEnabled") } }
     /// Lets paired iPhones browse and fetch files.
+    /// Keeps the Mac awake for the iPhone while it is plugged in.
+    var remoteAwake: Bool { didSet { defaults.set(remoteAwake, forKey: "agent.remoteAwake") } }
     var remoteFiles: Bool { didSet { defaults.set(remoteFiles, forKey: "agent.remoteFiles") } }
     /// The ntfy topic for alerts on the iPhone; nil when they are off.
     var alertTopic: String? { didSet { defaults.set(alertTopic, forKey: "agent.alertTopic") } }
@@ -86,6 +88,7 @@ final class AgentSettings {
         codingEnabled = defaults.object(forKey: "agent.codingEnabled") as? Bool ?? true
         appsEnabled = defaults.object(forKey: "agent.appsEnabled") as? Bool ?? true
         remoteEnabled = defaults.bool(forKey: "agent.remoteEnabled")
+        remoteAwake = defaults.bool(forKey: "agent.remoteAwake")
         remoteFiles = defaults.object(forKey: "agent.remoteFiles") as? Bool ?? true
         alertTopic = defaults.string(forKey: "agent.alertTopic")
         browserShowsWindow = defaults.object(forKey: "agent.browserShowsWindow") as? Bool ?? true

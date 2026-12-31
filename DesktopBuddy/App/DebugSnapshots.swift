@@ -94,7 +94,7 @@ enum DebugSnapshots {
         _ = host.devices.add(.init(id: UUID(), name: "iPhone (iPhone12,5)", pairedAt: .now, lastSeen: .now.addingTimeInterval(-7200)), key: Remote.newKey())
         host.start(); host.startPairing()
         let remote = RemoteSettingsView(controller: agent, preview: host)
-        write(remote.frame(width: 520, height: 600).background(Color(nsColor: .windowBackgroundColor)), size: CGSize(width: 520, height: 600), to: url.appendingPathComponent("iphone.png"))
+        write(remote.frame(width: 520, height: 900).background(Color(nsColor: .windowBackgroundColor)), size: CGSize(width: 520, height: 900), to: url.appendingPathComponent("iphone.png"))
         write(remote.pairingSheet.background(Color(nsColor: .windowBackgroundColor)), size: CGSize(width: 380, height: 520), to: url.appendingPathComponent("iphone-pair.png"))
         host.stop()
         let agentSettings = AgentSettingsView(controller: agent).frame(width: 520, height: 1500).background(Color(nsColor: .windowBackgroundColor))

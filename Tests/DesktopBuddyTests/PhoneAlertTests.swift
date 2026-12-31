@@ -12,12 +12,12 @@ struct PhoneAlertTests {
         return task
     }
 
-    private func alerts(_ sent: Sent, topic: String? = "bimo-t", open: Bool = false, waiting: @escaping () -> Bool = { true }) -> PhoneAlerts {
-        let alerts = PhoneAlerts(topic: { topic }, isAppOpen: { open }, isWaiting: { _ in waiting() }, post: { request in
+    private func alerts(_ sent: Sent, topic: String? = "bimo-t", open: Bool = false, answered: Bool = true, waiting: @escaping () -> Bool = { true }) -> PhoneAlerts {
+        let alerts = PhoneAlerts(topic: { topic }, isAppOpen: { open }, isWaiting: { _ in waiting() }, hasAnswered: { _ in answered }, post: { request in
             sent.bodies.append((try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]) ?? [:])
             return sent.codes.isEmpty ? 200 : sent.codes.removeFirst()
         })
-        alerts.questionDelay = 0.05; alerts.retryDelay = 0.01
+        alerts.answerTime = 0.05; alerts.questionDelay = 0.05; alerts.retryDelay = 0.01
         return alerts
     }
 
@@ -49,6 +49,13 @@ struct PhoneAlertTests {
         alerts(sent).handle(.started(task(.running)))
         try await Task.sleep(for: .milliseconds(300))
         #expect(sent.bodies.isEmpty)
+    }
+
+    /// The iPhone lost its signal with the app open: the connection still looks fine on the Mac.
+    @Test func anOpenAppThatDoesNotAnswerGetsAnAlert() async {
+        let sent = Sent()
+        alerts(sent, open: true, answered: false).handle(.finished(task(.completed)))
+        #expect(await waitFor { sent.bodies.count == 1 })
     }
 
     @Test func triesAgainAndSaysWhyNot() async {
