@@ -39,6 +39,16 @@ final class FileFetcher {
         }
     }
 
+    /// How much room the copies take on this iPhone.
+    func storedSize() -> Int64 {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .isRegularFileKey]
+        guard let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys)) else { return 0 }
+        return all.reduce(into: 0) { sum, item in
+            guard let values = (item as? URL).flatMap({ try? $0.resourceValues(forKeys: keys) }), values.isRegularFile == true else { return }
+            sum += Int64(values.fileSize ?? 0)
+        }
+    }
+
     func removeAll() {
         for path in Array(running.keys) { cancel(path) }
         states = [:]
@@ -72,6 +82,9 @@ final class FileFetcher {
 
     func fetch(_ path: String, from pairing: RemotePairing?, host: String?, device: String) {
         guard running[path] == nil else { return }
+        #if DEBUG
+        if isExample { return }
+        #endif
         guard let pairing, let host else {
             states[path] = copy(path).map(State.ready) ?? .failed("Your Mac is not connected.")
             return
@@ -136,6 +149,11 @@ final class FileFetcher {
         running.removeValue(forKey: path)?.cancel()
         if running.isEmpty { onIdle() }
     }
+
+    #if DEBUG
+    @ObservationIgnored private var isExample = false
+    func showExample(_ path: String, _ file: URL) { states[path] = .ready(file); isExample = true }
+    #endif
 
     // MARK: On the iPhone
 

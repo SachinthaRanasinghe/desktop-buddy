@@ -193,6 +193,7 @@ BimoMobile (BimoClient) ⇄ RemoteLink (TLS) ⇄ RemoteHost → AgentEngine + Pe
 - **Tasks given offline** wait on the iPhone and are sent when the app is open and the Mac answers. Each has an id, so one sent twice starts one task.
 - **Sleep.** While the app is open the Mac does not idle-sleep. A sleeping Mac cannot be reached.
 - **Files** (`RemoteFiles`, `FileFetcher`). The iPhone browses the home folder and fetches files, read only. The same path rules as for Bimo apply after links are followed (no credentials, no `~/Library`), and hidden items are left out. Each file comes over its own connection, continues after a break if it has not changed, and is not sent again if it is already there. Copies on the iPhone are deleted after 3 days. Every fetch is in the activity log. Settings, iPhone has a switch for it.
+- **Deleting history.** Finished tasks can be deleted one by one or all at once, on the iPhone and in the task window. This removes the task's folder in Bimo's support folder; files it made stay, and so does the activity log. Tasks that are not finished are refused, and one that finishes while the user is being asked is kept. Copies of Mac files on the iPhone are deleted separately (or by themselves after 3 days).
 - **Results.** `finish_task` lists files the user asked to get in `outputs`; the iPhone shows pictures in the result and opens the others on a tap.
 - **Not yet:** follow-up messages, voice, notifications, pushing to GitHub.
 

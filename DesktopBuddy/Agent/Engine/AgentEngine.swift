@@ -197,6 +197,14 @@ final class AgentEngine {
         store.delete(id)
     }
 
+    /// Clears the history. `keep` holds tasks that were still open when the user was asked, so no result disappears unseen.
+    func removeFinished(keep: Set<UUID> = []) {
+        let old = history.filter { !keep.contains($0.id) }
+        guard !old.isEmpty else { return }
+        for task in old { remove(task.id) }
+        log.add(.system, "\(old.count) finished task(s) deleted from the history")
+    }
+
     // MARK: Queue
 
     private func pump() {

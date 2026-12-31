@@ -64,6 +64,10 @@ enum RemoteAction: Codable, Equatable {
     case cancel(UUID)
     case pause(UUID)
     case resume(UUID)
+    /// Removes a finished task from the history on the Mac. Files it made stay.
+    case delete(UUID)
+    /// All finished tasks, except those that were not finished yet when the user was asked.
+    case deleteFinished(keep: [UUID])
     /// Keep sending the details of this task; nil to stop.
     case watch(UUID?)
     /// What is in a folder; nil for the places to start from.

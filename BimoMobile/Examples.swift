@@ -1,4 +1,5 @@
 #if DEBUG
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 /// Development aid: `BIMO_EXAMPLE=home|task|result|pair|offline` shows one screen with sample content,
@@ -7,7 +8,7 @@ enum Examples {
     static var requested: AnyView? {
         let env = ProcessInfo.processInfo.environment
         guard let name = env["BIMO_EXAMPLE"] else { return nil }
-        return AnyView(view(name).task {
+        return AnyView(view(name).preferredColorScheme(env["BIMO_LIGHT"] == nil ? .dark : .light).task {
             guard let file = env["BIMO_SHOT"] else { return }
             // The size of an iPhone 11 Pro Max, when run on the Mac.
             for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
@@ -58,6 +59,10 @@ enum Examples {
         case "pair": PairView(client: BimoClient(deviceName: "", pairing: nil, savePairing: { _ in true }, cacheURL: nil))
         case "task": NavigationStack { TaskView(id: working, client: client(.connected)) }
         case "result": NavigationStack { TaskView(id: finished, client: client(.connected)) }
+        case "working": NavigationStack { TaskView(id: running, client: client(.connected)) }
+        case "picture": NavigationStack { TaskView(id: photo, client: client(.connected)) }
+        case "partly": NavigationStack { TaskView(id: partly, client: client(.connected)) }
+        case "paused": NavigationStack { TaskView(id: paused, client: client(.connected)) }
         case "offline": HomeView(client: client(.offline("Can't reach MacBook Air. It may be asleep, offline, or Bimo may not be running.")))
         case "files": NavigationStack { FolderContents(folder: folder, client: client(.connected)) }
         case "mac": MacView(client: client(.connected))
@@ -65,11 +70,21 @@ enum Examples {
         }
     }
 
+    private static var example: String { ProcessInfo.processInfo.environment["BIMO_EXAMPLE"] ?? "" }
     private static let folder = RemoteFolder(name: "Downloads", place: "~/Downloads", items: [("Invoices", 0), ("IMG_1611.heic", 2_400_000), ("Contract.pdf", 380_000), ("Holiday video.mov", 1_250_000_000), ("Budget 2027.xlsx", 48_000), ("notes.txt", 900), ("site.zip", 8_000_000)].enumerated().map {
         RemoteFile(path: "/x/\($1.0)", name: $1.0, isFolder: $1.1 == 0, size: $1.1, modified: .now.addingTimeInterval(-Double($0) * 90_000)) })
-    private static let working = UUID(), finished = UUID()
+    private static let working = UUID(), finished = UUID(), running = UUID(), photo = UUID(), partly = UUID(), paused = UUID()
 
+    private static var made: BimoClient?
+    /// Made once: a new one for every redraw would never settle.
     private static func client(_ status: BimoClient.Status) -> BimoClient {
+        if let made { return made }
+        let client = makeClient(status)
+        made = client
+        return client
+    }
+
+    private static func makeClient(_ status: BimoClient.Status) -> BimoClient {
         let client = BimoClient(deviceName: "", pairing: RemotePairing(device: UUID(), key: Data(), mac: "MacBook Air", hosts: ["Mac.local"], port: 1), savePairing: { _ in true }, cacheURL: nil)
         func task(_ id: UUID, _ title: String, _ status: TaskStatus, _ line: String, _ ago: Double) -> RemoteTask {
             RemoteTask(id: id, title: title, status: status, line: line, createdAt: .now.addingTimeInterval(-ago), updatedAt: .now.addingTimeInterval(-ago / 2), scheduled: false)
@@ -79,16 +94,38 @@ enum Examples {
         client.showExample(RemoteState(full: true, prompts: status == .connected ? [prompt] : [], tasks: [
             task(working, "Clean up my desktop and organize my files", .waitingForPermission, "Needs your OK", 60),
             task(finished, "Find the PDF invoices in Downloads", .completed, "Found **6 PDF invoices**, moved them into a new Invoices folder and listed them in Invoices.xlsx.", 5_000),
-            task(UUID(), "Find software engineering jobs in Dubai", .partial, "Found 12 jobs. Two pages could not be opened.", 90_000),
-        ], removed: []), details: [
+            task(partly, "Find software engineering jobs in Dubai", .partial, "Found 12 jobs. Two pages could not be opened.", 90_000),
+        ] + (example == "home" ? [] : [
+            task(running, "Research electric bikes", .running, "Open https://example.com/reviews/best-electric-bikes…", 70),
+            task(photo, "Find the QR code", .completed, "Here is the QR code from your Downloads folder.", 400),
+            task(paused, "Sort my photos by year", .paused, "Paused by you.", 900),
+        ]), removed: []), details: [
             RemoteDetail(id: working, request: "Clean up my desktop and organize my files.", understanding: nil, plan: [
                 .init(id: UUID(), text: "Look at what is on the Desktop", state: .done), .init(id: UUID(), text: "Move files into folders", state: .active), .init(id: UUID(), text: "Check and report", state: .waiting)],
                 steps: [.init(id: UUID(), text: "List ~/Desktop", note: "14 items", state: .done)], stepCount: 1, result: nil, warnings: [], nextSteps: [], outputs: [], duration: nil),
+            RemoteDetail(id: running, request: "Research the best electric bikes under $1,500 and make a PDF comparing them.", understanding: nil, plan: [
+                .init(id: UUID(), text: "Find good reviews", state: .done), .init(id: UUID(), text: "Read them and compare the bikes", state: .active), .init(id: UUID(), text: "Create the PDF", state: .waiting), .init(id: UUID(), text: "Check it", state: .waiting)],
+                steps: [.init(id: UUID(), text: "Search the web for “best electric bikes 2027”", state: .done), .init(id: UUID(), text: "Open https://example.com", state: .active)], stepCount: 2, result: nil, warnings: [], nextSteps: [], outputs: [], duration: nil),
+            RemoteDetail(id: photo, request: "Find the qr code on my downloads folder and give it to me", understanding: nil, plan: [], steps: [.init(id: UUID(), text: "Search ~/Downloads", state: .done), .init(id: UUID(), text: "Check 2 item(s)", state: .done)], stepCount: 2,
+                result: "Here is the QR code from your Downloads folder.", warnings: [], nextSteps: [], outputs: [.init(id: UUID(), name: "IMG_1611.heic", place: "~/Downloads", symbol: "doc", verified: true, path: "/x/qr.png", isFolder: false, size: 159_061)], duration: "9s"),
+            RemoteDetail(id: partly, request: "Find software engineering jobs in Dubai and save them in a Word document", understanding: nil, plan: [], steps: [
+                .init(id: UUID(), text: "Search the web for “software engineer jobs Dubai”", state: .done), .init(id: UUID(), text: "Open https://example.com/jobs", note: "The page did not load.", state: .failed), .init(id: UUID(), text: "Create DOCX “Jobs in Dubai”", note: "Opened and read back", state: .done)], stepCount: 3,
+                result: "I found **12 jobs** and saved them in Jobs in Dubai.docx, with links.", warnings: ["Two pages could not be opened, so some jobs may be missing."], nextSteps: ["Ask me again tomorrow to check the two missing pages."], outputs: [
+                    .init(id: UUID(), name: "Jobs in Dubai.docx", place: "~/Desktop", symbol: "doc.text", verified: true, path: "/x/Jobs.docx", isFolder: false, size: 38_400),
+                    .init(id: UUID(), name: "Report.md", place: "~/Documents/Bimo", symbol: "doc.richtext", verified: true, path: "/x/Report.md", isFolder: false, size: 2_000)], duration: "1m 12s"),
+            RemoteDetail(id: paused, request: "Sort my photos by year", understanding: nil, plan: [], steps: [.init(id: UUID(), text: "List ~/Pictures", state: .done)], stepCount: 1, result: nil, warnings: [], nextSteps: [], outputs: [], duration: nil),
             RemoteDetail(id: finished, request: "Find the PDF invoices in Downloads, put them in an Invoices folder and list them in a spreadsheet.", understanding: nil, plan: [], steps: [
                 .init(id: UUID(), text: "Search ~/Downloads for .pdf files", state: .done), .init(id: UUID(), text: "Move 6 items", note: "6/6 moves confirmed on disk", state: .done)], stepCount: 2,
                 result: "Found **6 PDF invoices** in Downloads, moved them into a new Invoices folder and listed them with their dates in Invoices.xlsx. Two other PDFs were not invoices and were left in place.",
                 warnings: [], nextSteps: [], outputs: [.init(id: UUID(), name: "Invoices.xlsx", place: "~/Documents/Bimo/Tasks/Invoices", symbol: "tablecells", verified: true, path: "/x/Invoices.xlsx", isFolder: false, size: 48_200)], duration: "42s"),
         ], status: status)
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data("https://example.com/just-a-sample".utf8)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("sample.png")
+        if let code = filter.outputImage?.transformed(by: .init(scaleX: 20, y: 20)), let picture = CIContext().createCGImage(code, from: code.extent) {
+            try? UIImage(cgImage: picture).pngData()?.write(to: file)
+            client.files.showExample("/x/qr.png", file)
+        }
         return client
     }
 }

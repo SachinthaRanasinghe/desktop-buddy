@@ -120,6 +120,62 @@ private final class RemotePair {
         #expect(await waitFor { pair.phone.problem != nil })
     }
 
+    @Test func deletesTheHistoryButNoFilesAndNoOpenTasks() async throws {
+        let pair = try RemotePair(script: [finish, finish, finish, ScriptedProvider.call("list_folder", ["path": "~/Downloads"]), finish]); defer { pair.end() }
+        try pair.box.file("Downloads/a.txt")
+        #expect(await pair.pair())
+        let engine = pair.box.engine
+        for name in ["One", "Two", "Three"] {
+            pair.phone.give(name)
+            #expect(await waitFor { pair.phone.tasks.first { $0.title == name }?.status == .completed })
+        }
+        pair.phone.give("List my downloads")
+        #expect(await waitFor { !pair.phone.prompts.isEmpty })
+        func id(_ title: String) throws -> UUID { try #require(engine.tasks.first { $0.title == title }).id }
+        let one = try id("One"), two = try id("Two"), three = try id("Three"), open = try id("List my downloads")
+        let folders = engine.tasks.map(\.outputFolder)
+        func saved() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: pair.box.support.appendingPathComponent("tasks").path) }
+
+        pair.phone.delete(one)
+        #expect(await waitFor { pair.phone.task(one) == nil })
+        #expect(engine.task(one) == nil && pair.phone.tasks.count == 3 && pair.phone.problem == nil)
+        // A task that is not finished stays.
+        pair.phone.delete(open)
+        #expect(await waitFor { pair.phone.problem != nil })
+        #expect(engine.task(open) != nil)
+
+        // "Three" was still open when the user was asked.
+        pair.phone.deleteFinished(keep: [three])
+        #expect(await waitFor { pair.phone.task(two) == nil })
+        #expect(Set(engine.tasks.map(\.id)) == [three, open])
+        pair.phone.deleteFinished(keep: [])
+        #expect(await waitFor { pair.phone.tasks.map(\.id) == [open] })
+        #expect(engine.task(open)?.status == .waitingForPermission && !pair.phone.prompts.isEmpty)
+        // Gone from the disk too; what the tasks made is not.
+        #expect(try saved() == [open.uuidString])
+        #expect(folders.count == 4 && folders.allSatisfy { FileManager.default.fileExists(atPath: $0) })
+        // And not back after a restart of the app.
+        pair.restartPhone()
+        #expect(await waitFor { pair.phone.status == .connected })
+        #expect(pair.phone.tasks.map(\.id) == [open])
+    }
+
+    @Test func deletesTheCopiesOnThePhoneOnly() async throws {
+        let pair = try RemotePair(); defer { pair.end() }
+        try pair.box.file("Downloads/a.txt", String(repeating: "x", count: 50_000))
+        #expect(await pair.pair())
+        #expect(pair.phone.files.storedSize() == 0)
+        let name = path(pair, "Downloads/a.txt")
+        pair.phone.fetch(name)
+        #expect(await waitFor { if case .ready? = pair.phone.files.states[name] { true } else { false } })
+        #expect(pair.phone.files.storedSize() >= 50_000)
+        pair.phone.files.removeAll()
+        #expect(pair.phone.files.storedSize() == 0 && FileManager.default.fileExists(atPath: name))
+        // It can be opened again.
+        pair.phone.fetch(name)
+        #expect(await waitFor { if case .ready? = pair.phone.files.states[name] { true } else { false } })
+    }
+
     @Test func keepsTasksGivenOfflineAndSendsEachOnce() async throws {
         let pair = try RemotePair(script: [finish, finish]); defer { pair.end() }
         #expect(await pair.pair())

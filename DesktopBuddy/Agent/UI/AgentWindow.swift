@@ -134,6 +134,9 @@ private struct TasksPane: View {
     @Binding var selection: UUID?
     @State private var draft = ""
     @State private var submitError: String?
+    @State private var confirmClear = false
+    /// Tasks still open when the user was asked: their results are not deleted unseen.
+    @State private var open: Set<UUID> = []
     @FocusState private var composerFocused: Bool
 
     var body: some View {
@@ -146,12 +149,27 @@ private struct TasksPane: View {
                     if !active.isEmpty {
                         Section("Now and next") { ForEach(active) { TaskRow(task: $0).tag($0.id) } }
                     }
-                    Section("Finished") {
+                    Section {
                         if engine.history.isEmpty { Text("Nothing yet").foregroundStyle(.secondary) }
-                        ForEach(engine.history) { TaskRow(task: $0).tag($0.id) }
+                        ForEach(engine.history) { task in
+                            TaskRow(task: task).tag(task.id)
+                                .contextMenu { Button("Delete from History", systemImage: "trash", role: .destructive) { engine.remove(task.id) } }
+                        }
+                    } header: {
+                        HStack {
+                            Text("Finished")
+                            Spacer()
+                            if !engine.history.isEmpty {
+                                Button("Delete All…") { open = Set(engine.activeAndQueued.map(\.id)); confirmClear = true }
+                                    .buttonStyle(.borderless).font(.caption).help("Deletes all finished tasks from the history (files are kept)")
+                            }
+                        }
                     }
                 }
                 .listStyle(.sidebar)
+                .confirmationDialog("Delete all finished tasks?", isPresented: $confirmClear) {
+                    Button("Delete All", role: .destructive) { engine.removeFinished(keep: open) }
+                } message: { Text("They can't be brought back. Files Bimo made are kept.") }
             }
             .frame(minWidth: 280, idealWidth: 320, maxWidth: 420)
 

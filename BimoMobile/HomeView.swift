@@ -4,6 +4,11 @@ struct HomeView: View {
     let client: BimoClient
     @State private var draft = ""
     @State private var showMac = false
+    @State private var confirmTasks = false
+    @State private var confirmCopies = false
+    /// Tasks still open when the user was asked: their results are not deleted unseen.
+    @State private var open: [UUID] = []
+    @State private var copies: Int64 = 0
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -18,7 +23,20 @@ struct HomeView: View {
                     Section("Now and next") { ForEach(client.activeTasks) { row($0) } }
                 }
                 if !client.finishedTasks.isEmpty {
-                    Section("Finished") { ForEach(client.finishedTasks) { row($0) } }
+                    Section {
+                        ForEach(client.finishedTasks) { task in
+                            row(task).swipeActions(allowsFullSwipe: false) {
+                                // Not the destructive role: the row goes when the Mac has deleted the task.
+                                Button { client.delete(task.id) } label: { Label("Delete", systemImage: "trash") }.tint(.red).disabled(!isConnected)
+                            }
+                        }
+                    } header: {
+                        HStack {
+                            Text("Finished")
+                            Spacer()
+                            Button("Delete All", action: askTasks).font(.subheadline).textCase(nil).disabled(!isConnected)
+                        }
+                    }
                 }
             }
             .listStyle(.insetGrouped)
@@ -27,7 +45,20 @@ struct HomeView: View {
             .safeAreaInset(edge: .bottom) { composer }
             .navigationTitle("Bimo")
             .navigationDestination(for: UUID.self) { TaskView(id: $0, client: client) }
+            .confirmationDialog("Delete all finished tasks?", isPresented: $confirmTasks, titleVisibility: .visible) {
+                Button("Delete All", role: .destructive) { client.deleteFinished(keep: open) }
+            } message: { Text("They are deleted on this iPhone and on your Mac, and can't be brought back. Files Bimo made stay on your Mac.") }
+            .alert("Delete file copies?", isPresented: $confirmCopies) {
+                Button("Delete Copies", role: .destructive) { client.files.removeAll() }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("Files you opened from your Mac use \(copies.formatted(.byteCount(style: .file))) on this iPhone. The originals stay on your Mac, and you can open them again.") }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Button("Delete Finished Tasks…", systemImage: "trash", action: askTasks).disabled(!isConnected || client.finishedTasks.isEmpty)
+                        Button("Delete File Copies…", systemImage: "internaldrive", action: askCopies)
+                    } label: { Label("Free up space", systemImage: "ellipsis") }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showMac = true } label: { ConnectionBadge(client: client) }
                 }
@@ -35,6 +66,18 @@ struct HomeView: View {
             .sheet(isPresented: $showMac) { MacView(client: client) }
             .sensoryFeedback(.warning, trigger: client.prompts.count) { $1 > $0 }
         }
+    }
+
+    private var isConnected: Bool { client.status == .connected }
+
+    private func askTasks() {
+        open = client.activeTasks.map(\.id)
+        confirmTasks = true
+    }
+
+    private func askCopies() {
+        copies = client.files.storedSize()
+        if copies == 0 { client.problem = "There are no copies of Mac files on this iPhone." } else { confirmCopies = true }
     }
 
     private func offline(_ why: String) -> some View {

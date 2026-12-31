@@ -354,6 +354,9 @@ final class BimoClient {
     func cancel(_ task: UUID) { tell(.cancel(task)) }
     func pause(_ task: UUID) { tell(.pause(task)) }
     func resume(_ task: UUID) { tell(.resume(task)) }
+    /// The task leaves the list when the Mac says it is gone.
+    func delete(_ task: UUID) { tell(.delete(task)) }
+    func deleteFinished(keep: [UUID]) { tell(.deleteFinished(keep: keep)) }
 
     private func tell(_ action: RemoteAction) {
         request(action) { [weak self] _, problem in if let problem { self?.problem = problem } }

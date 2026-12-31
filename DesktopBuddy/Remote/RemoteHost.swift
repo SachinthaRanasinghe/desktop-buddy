@@ -229,6 +229,10 @@ final class RemoteHost {
         case .cancel(let id): problem = change(id, "cancelled", device, allowed: { !$0.isFinished }) { engine.cancel(id) }
         case .pause(let id): problem = change(id, "paused", device, allowed: { $0.isActive || $0 == .queued }) { engine.pause(id) }
         case .resume(let id): problem = change(id, "resumed", device, allowed: \.canResume) { engine.resume(id) }
+        case .delete(let id): problem = change(id, "deleted", device, allowed: \.isFinished) { engine.remove(id) }
+        case .deleteFinished(let keep):
+            engine.log.add(.task, "History cleared on \(name(device))")
+            engine.removeFinished(keep: Set(keep))
         case .watch(let id):
             client.watching = id
             client.sentDetail = nil

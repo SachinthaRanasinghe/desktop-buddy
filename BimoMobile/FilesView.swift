@@ -175,33 +175,94 @@ struct FileRow: View {
     private var problem: String? { if wanted, case .failed(let why)? = state { why } else { nil } }
 }
 
-/// A picture shown right in the result.
-struct InlineImage: View {
-    let path: String
-    let name: String
+/// A file in a result: a picture is shown large, anything else as a card. A tap opens it.
+struct FileCard: View {
+    let file: RemoteDetail.Output
     let client: BimoClient
     @State private var image: UIImage?
+    @State private var wanted = false
     @State private var shown: URL?
 
-    private var file: URL? { if case .ready(let url)? = client.files.states[path] { url } else { nil } }
+    private var state: FileFetcher.State? { client.files.states[file.path] }
+    private var url: URL? { if case .ready(let url)? = state { url } else { nil } }
+    private var isPicture: Bool { FileKind(file.name) == .image && (file.size ?? .max) < 12_000_000 }
+    /// The folder's name says enough; the full path is for the Mac.
+    private var folder: String { (file.place as NSString).lastPathComponent }
 
     var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 340)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .onTapGesture { shown = file }
-                    .accessibilityLabel(name).accessibilityAddTraits(.isButton)
-            } else if case .loading? = client.files.states[path] {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+        if file.isFolder {
+            NavigationLink { FolderView(path: file.path, title: file.name, client: client) } label: { card("Folder on your Mac") { chip("Open") } }.buttonStyle(.plain)
+        } else if let size = file.size {
+            Button(action: open) {
+                VStack(spacing: 0) {
+                    if isPicture { picture }
+                    card(note(size)) { action }
+                }
             }
+            .buttonStyle(.plain)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+            .clipShape(shape)
+            .task(id: client.status == .connected) { if isPicture, image == nil, client.status == .connected { client.fetch(file.path) } }
+            .task(id: url) {
+                guard isPicture, let url else { return }
+                image = await Task.detached { Self.small(url) }.value.map { UIImage(cgImage: $0) }
+            }
+            .onChange(of: state) { _, _ in if wanted, let url { wanted = false; shown = url } }
+            .quickLookPreview($shown)
+        } else {
+            card("Not on the Mac any more, or not allowed") { EmptyView() }.opacity(0.5)
         }
-        .task(id: client.status == .connected) { if image == nil, client.status == .connected { client.fetch(path) } }
-        .task(id: file) {
-            guard let file else { return }
-            image = await Task.detached { Self.small(file) }.value.map { UIImage(cgImage: $0) }
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 18, style: .continuous) }
+
+    private func open() {
+        if case .loading? = state { wanted = true; return }
+        wanted = true
+        client.fetch(file.path)
+    }
+
+    private func note(_ size: Int64) -> String {
+        if case .failed(let why)? = state { return why }
+        return "\(size.formatted(.byteCount(style: .file))) · \(folder)" + (file.verified ? "" : " · not checked")
+    }
+
+    @ViewBuilder private var picture: some View {
+        if let image {
+            Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 380).background(.black.opacity(0.06)).accessibilityLabel("Picture: \(file.name)")
+        } else if case .failed? = state { EmptyView() } else {
+            ProgressView().frame(maxWidth: .infinity, minHeight: 160)
         }
-        .quickLookPreview($shown)
+    }
+
+    @ViewBuilder private var action: some View {
+        if case .loading(let done)? = state, wanted {
+            HStack(spacing: 8) {
+                ProgressView(value: done).progressViewStyle(.circular)
+                Text("\(Int(done * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Button { wanted = false; client.files.cancel(file.path) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.borderless).accessibilityLabel("Stop")
+            }
+        } else { chip("Open") }
+    }
+
+    private func chip(_ text: String) -> some View {
+        Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(Look.blue).padding(.horizontal, 16).padding(.vertical, 7).background(Look.blue.opacity(0.14), in: Capsule())
+    }
+
+    private func card(_ note: String, @ViewBuilder _ trailing: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: file.isFolder ? "folder.fill" : FileKind(file.name).symbol).font(.title3).foregroundStyle(Look.blue)
+                .frame(width: 42, height: 42).background(Look.blue.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(file.name).fontWeight(.medium).lineLimit(2)
+                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            trailing()
+        }
+        .padding(12).contentShape(Rectangle())
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
     }
 
     /// Reads the picture at screen size, so a big photo does not fill the memory.
