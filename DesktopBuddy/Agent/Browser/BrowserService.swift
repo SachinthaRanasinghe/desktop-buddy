@@ -41,6 +41,8 @@ final class BrowserService {
 
     func connect() async throws -> CDPConnection {
         guard allowed else { throw ToolError.notAllowed("Web access is turned off in Settings (Agent, Browser). Do the task without the web, or tell the user it needs web access.") }
+        // Looks at watched pages just wait.
+        while isHeldClosed { try await Task.sleep(for: .seconds(1)) }
         if let connection, connection.isOpen { return connection }
         status = .connecting
         do {
@@ -87,8 +89,34 @@ final class BrowserService {
         status = .notStarted
     }
 
+    /// While a Claude skill runs commands, this browser stays closed: they can reach this Mac's own ports, and through the
+    /// browser's port they could use the sites the user is signed in to.
+    private(set) var isHeldClosed = false
+
+    func holdClosed() async throws {
+        isHeldClosed = true
+        for _ in 0..<40 {
+            guard let url = await launcher.runningEndpoint() else { break }
+            let chrome = CDPConnection(url: url)
+            _ = try? await chrome.send("Browser.close", timeout: 5)
+            chrome.close()
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        connection?.close()
+        connection = nil
+        tabs = [:]
+        status = .notStarted
+        guard await launcher.runningEndpoint() == nil else {
+            isHeldClosed = false
+            throw ToolError.failed("Bimo's browser could not be closed, and the skill must not run next to it. Quit Bimo's Chrome window and try again.")
+        }
+    }
+
+    func release() { isHeldClosed = false }
+
     /// Opens Bimo's browser in a visible window so the user can sign in to sites themselves.
     func openForSignIn() async throws {
+        guard !isHeldClosed else { throw ToolError.failed("Bimo's browser stays closed while a Claude skill is running. Try again when the task is done.") }
         let connection = try await connect()
         _ = try await connection.send("Target.createTarget", ["url": "https://www.google.com/", "background": false])
     }

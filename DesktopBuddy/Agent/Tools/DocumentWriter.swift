@@ -636,7 +636,8 @@ enum DocumentReader {
             }
         }
         guard let text = text(of: url) else { return FileCheck(ok: false, note: "The file's text could not be read back.") }
-        let haystack = DocText.normalizeSpace(text)
+        // Markdown keeps its ** marks in the file; what is looked for has none.
+        let haystack = DocText.normalizeSpace(ext == "md" || ext == "markdown" ? DocText.plain(text) : text)
         let expected = doc.allText
         // PDFs break long words such as web addresses across lines, and PDFKit's text sometimes loses one of two
         // equal letters in a row ("https://" reads back as "htps:/"), so also compare in a squashed form.

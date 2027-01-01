@@ -312,7 +312,8 @@ final class AgentEngine {
             let memories = memory.recall(task.request, limit: 5)
             conversation = [.user(AgentPrompts.firstMessage(for: task, workspace: workspace, paths: paths,
                                                             grantedFolders: granted, memories: memories, earlier: earlier(than: task),
-                                                            claude: TaskCheck.wantsClaude(task.request) ? coder?.allowed == true && coder?.executable != nil : nil))]
+                                                            projects: coder?.allowed == true ? AgentWorkspace.projects(namedIn: task.request, home: paths.home, own: workspace.projectsFolder).map(PathPolicy.canonical).filter(paths.isAllowed).map(paths.display) : [],
+                                                            claude: claudeNote(for: task.request)))]
         } else if resuming {
             repair(&conversation, taskID: id, reason: resumeReason)
         }
@@ -407,7 +408,7 @@ final class AgentEngine {
                     if case .finish(let c) = control {
                         // Once: the AI may have forgotten something, or be claiming what it did not do.
                         if c.outcome == .completed, !objected, let task = self.task(id),
-                           case let missing = TaskCheck.missing(task, previewed: coder?.previewed[id] ?? []), !missing.isEmpty {
+                           case let missing = TaskCheck.missing(task, previewed: coder?.previewed[id] ?? [], claimed: claimedPaths(c, task)), !missing.isEmpty {
                             objected = true
                             log.add(.step, "Not accepted as completed: \(missing.joined(separator: " "))", task: id)
                             results.append(AIToolResult(toolCallID: call.id, content: AgentPrompts.notDone(missing), isError: true))
@@ -477,6 +478,18 @@ final class AgentEngine {
             log.add(.error, "Stopped: \(error.localizedDescription)", task: id)
             if let t = self.task(id) { onEvent?(.stopped(t)) }
         }
+    }
+
+    private func claimedPaths(_ claim: FinishClaim, _ task: AgentTask) -> [String] {
+        claim.outputs.compactMap { try? paths.resolve($0, relativeTo: URL(fileURLWithPath: task.outputFolder)).path }
+    }
+
+    /// What the AI is told when the request needs Claude: how to ask it, or that it is not there.
+    private func claudeNote(for request: String) -> AgentPrompts.Claude? {
+        let skill = TaskCheck.wantsSkill(request) || TaskCheck.wantsVideo(request)
+        guard skill || TaskCheck.wantsClaude(request) else { return nil }
+        guard let coder, coder.allowed, coder.executable != nil else { return TaskCheck.wantsClaude(request) ? .missing : nil }
+        return skill ? .skill(UseClaudeSkillTool.list(coder.skills.installed(), short: (provider?.contextLimit ?? .max) <= 32_768)) : .software
     }
 
     /// The tools described to the AI for this task.

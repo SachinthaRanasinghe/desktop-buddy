@@ -1,6 +1,24 @@
 # Development log
 
-## Latest change (2026-12-31): slow tasks and a stuttering Mac with the local model
+## Latest change (2027-01-01): Claude skills
+
+Branch `feature/claude-skills`. The user asked Bimo to use Claude's `brag` skill and make a launch video. Bimo wrote a script in 18 seconds, never asked Claude, and reported "Completed". Design and limits: [docs/AGENT.md](docs/AGENT.md#claude-skills-claudeskills-tool-use_claude_skill).
+- `use_claude_skill`: Claude Code carries out an installed skill, with commands, in Claude Code's own sandbox.
+- "On Claude …" and "Claude … skill" count as asking for Claude, and a requested video must exist and open.
+- Git projects named in the request are found and given to the AI.
+- Markdown files with bold text no longer fail their check.
+- **Bimo could vanish without a crash report** when Claude Code ended before reading its instructions (SIGPIPE). Fixed. This may also be the test process that ended for unknown reasons on 2026-12-24 and once on 2027-01-01; that is not proven.
+
+Verified:
+- The same request, word for word, with the real Gemini and the real Claude (Sonnet): `brag.mp4`, 20 s, 1920×1080, with sound, in 33 minutes. The project was not changed.
+- The real Claude Code against the walls (`realWalls`): other files, `.env`, keychain, Finder, unlisted websites and leaving the sandbox were all refused.
+- After a hard kill of Bimo, Claude Code and its commands were gone within seconds.
+
+Not yet done:
+- Other skills than `brag`. Skills that need a website outside the usual list, and changing a finished video with a reply.
+- The permission question for skills has not been answered by hand, on the Mac or the iPhone.
+
+## Earlier (2026-12-31): slow tasks and a stuttering Mac with the local model
 
 Branch `fix/local-model-speed`. On the 8 GB M1 one answer could take 15 minutes. Causes, from Ollama's log:
 - **Swapping:** qwen3.5:4b (4 GB) was loaded with 1.8 GB free. A timed-out answer was then asked for again from the start, and the message wrongly said Ollama was not running.

@@ -6,9 +6,12 @@ nonisolated struct CodingRun: Equatable, Sendable {
     var isError: Bool
     /// Actions Claude Code wanted but was not allowed (for example running commands).
     var denied: [String] = []
+    /// Websites its commands wanted but could not reach.
+    var blockedSites: [String] = []
 }
 
 /// Runs the user's installed Claude Code without a terminal, limited to reading and editing files in one project folder.
+/// Only for a skill (`runSkill`) does it get commands too, each one in a sandbox.
 /// It has its own sign-in and billing, separate from Bimo's AI provider.
 final class ClaudeCode {
     /// The user's setting. When off, tasks are not offered the coding tool.
@@ -16,6 +19,9 @@ final class ClaudeCode {
     var model = "sonnet"
     let executable: URL?
     private let timeout: Double
+    /// Making a video takes longer than writing code.
+    private let skillTimeout: Double
+    let skills: ClaudeSkills
     /// Runs and tests what was built.
     let runner = ProjectRunner()
     private(set) lazy var github = GitHub(runner: runner)
@@ -28,9 +34,11 @@ final class ClaudeCode {
     /// How each project looked when Bimo last touched it, so a reply can go on with changes that are only Bimo's.
     private var left: [String: ProjectSnapshot] = [:]
 
-    init(executable: URL? = ClaudeCode.find(), timeout: Double = 30 * 60) {
+    init(executable: URL? = ClaudeCode.find(), timeout: Double = 30 * 60, skillTimeout: Double = 90 * 60, skills: ClaudeSkills = ClaudeSkills()) {
         self.executable = executable
         self.timeout = timeout
+        self.skillTimeout = skillTimeout
+        self.skills = skills
     }
 
     static func find() -> URL? {
@@ -93,18 +101,71 @@ final class ClaudeCode {
     func run(_ instructions: String, in folder: URL, continuing: Bool,
              activity: @escaping (String) -> Void = { _ in }) async throws -> CodingRun {
         guard let executable else { throw ToolError.failed("Claude Code is not installed.") }
-        let process = Process(), input = Pipe(), output = Pipe(), errors = Pipe()
+        let process = Process()
         process.executableURL = executable
         process.arguments = arguments(continuing: continuing)
         process.currentDirectoryURL = folder
         process.environment = Self.environment()
+        return try await follow(process, instructions: instructions, timeout: timeout, activity: activity)
+    }
+
+    // MARK: Skills
+
+    /// The tools for a skill. No web tools: those work outside the sandbox.
+    func skillArguments(settings: JSONValue, plugin: String?, source: String?, continuing: Bool) -> [String] {
+        ["--print", "--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config", "--settings", settings.jsonString,
+         "--tools", "Bash,Skill,Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--model", model]
+            + (plugin.map { ["--plugin-dir", $0] } ?? []) + [source, plugin].compactMap { $0 }.flatMap { ["--add-dir", $0] } + (continuing ? ["--continue"] : [])
+    }
+
+    /// Ends Claude Code and what it started when Bimo quits or crashes: its end of standard input closes then.
+    /// Claude Code is asked first, because only it knows the commands it started.
+    private static let skillWrapper = #"trap ':' TERM; exec 3<&0; { trap '' TERM; read -r _ <&3; kill -TERM 0; sleep 4; kill -KILL 0 } >/dev/null 2>&1 & exec 3<&-; file=$1; shift; "$@" <"$file"; exit $?"#
+
+    /// Has Claude Code carry out one skill in `folder`. It can change only that folder, and read `source` besides.
+    func runSkill(_ skill: ClaudeSkill, instructions: String, in folder: URL, source: URL?, sites: [String], continuing: Bool,
+                  activity: @escaping (String) -> Void = { _ in }) async throws -> CodingRun {
+        guard let executable else { throw ToolError.failed("Claude Code is not installed.") }
+        let plugin = try skills.handOver(skills.installed()).map(ProjectRunner.realPath)
+        let sourcePath = try source.map(ProjectRunner.realPath), tools = try ProjectRunner.realPath(skills.tools)
+        let settings = skills.settings(source: sourcePath, skills: plugin, tools: tools, sites: sites)
+        let note = """
+            [From Bimo, the app that started you for the user]
+            - Nobody can answer questions or approve anything. Decide for yourself and say at the end what you decided.
+            - Work only in the current folder and put the finished files there.\(sourcePath.map { " The user's project or files are in \($0): read them, they cannot be changed." } ?? "")
+            - Commands run in a sandbox. They reach only these websites: \((ClaudeSkills.usualSites + sites).joined(separator: ", ")). Do not try to get around it. \
+            If something you really need is blocked, say exactly what, and which website.
+            - For browsers use one that the tool downloads itself (headless), not the installed Google Chrome.
+            - Finish everything before you stop, and stop programs you started in the background. Check that the result exists and is what was asked for. \
+            End with the paths of the finished files, and say plainly what is missing or was not checked.
+            """
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("bimo-skill-\(UUID().uuidString).txt")
+        try Data(((continuing ? "Continue with the skill \(skill.command). " : "/\(skill.command) ") + instructions + "\n\n" + note).utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-f", "-c", Self.skillWrapper, "bimo", file.path, executable.path]
+            + skillArguments(settings: settings, plugin: plugin, source: sourcePath, continuing: continuing)
+        process.currentDirectoryURL = folder
+        process.environment = skills.environment()
+        return try await follow(process, instructions: nil, timeout: skillTimeout, activity: activity)
+    }
+
+    // MARK: Following a run
+
+    /// Starts the program and waits for its final message. Without `instructions` its standard input stays open until the end.
+    private func follow(_ process: Process, instructions: String?, timeout: Double, activity: @escaping (String) -> Void) async throws -> CodingRun {
+        let input = Pipe(), output = Pipe(), errors = Pipe()
+        // If Claude Code ends before it has read everything, writing must fail. By default macOS would end Bimo, without a crash report.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         process.standardInput = input
         process.standardOutput = output
         process.standardError = errors
+        let running = RunningProcess(process, wholeGroup: instructions == nil)
+        // Something left behind could hold the output open, and Bimo would wait for it forever.
+        if instructions == nil { process.terminationHandler = { _ in running.stopGroup() } }
         do { try process.run() } catch { throw ToolError.failed("Claude Code could not start: \(error.localizedDescription)") }
-
-        let running = RunningProcess(process)
-        let timer = Task { [timeout] in
+        let timer = Task {
             try await Task.sleep(for: .seconds(timeout))
             running.stop(timedOut: true)
         }
@@ -129,12 +190,13 @@ final class ClaudeCode {
                 }
                 return String(decoding: all, as: UTF8.self)
             }
-            try await offMain {
+            if let instructions { try await offMain {
                 try? input.fileHandleForWriting.write(contentsOf: Data(instructions.utf8))
                 try? input.fileHandleForWriting.close()
-            }
+            } }
             let (text, problem) = try await (transcript, problems)
             try await offMain { process.waitUntilExit() }
+            try? input.fileHandleForWriting.close()
             try Task.checkCancellation()
             if running.timedOut { throw ToolError.failed("Claude Code was stopped after \(Int(timeout / 60)) minutes. Files it had already changed are kept.") }
             if let run = Self.parse(text) { return run }
@@ -155,6 +217,8 @@ final class ClaudeCode {
         case ("Edit", let file?): return "Changing \(file)"
         case ("Read", let file?): return "Reading \(file)"
         case ("Glob", _), ("Grep", _): return "Looking through the project"
+        case ("Skill", _): return (call["input"]?["skill"]?.stringValue).map { "Using the skill \($0.split(separator: ":").last ?? "")" }
+        case ("Bash", _): return (call["input"]?["description"]?.stringValue ?? call["input"]?["command"]?.stringValue).map { String(PermissionGate.shown($0).prefix(100)) }
         default: return nil
         }
     }
@@ -165,9 +229,18 @@ final class ClaudeCode {
             guard let value = try? JSONValue.parse(String(line)), value["type"]?.stringValue == "result" else { continue }
             let denied = (value["permission_denials"]?.arrayValue ?? []).compactMap { $0["tool_name"]?.stringValue }
             let failed = value["is_error"]?.boolValue ?? (value["subtype"]?.stringValue != "success")
-            return CodingRun(summary: value["result"]?.stringValue ?? value["subtype"]?.stringValue ?? "", isError: failed, denied: denied)
+            return CodingRun(summary: value["result"]?.stringValue ?? value["subtype"]?.stringValue ?? "", isError: failed, denied: denied, blockedSites: blockedSites(transcript))
         }
         return nil
+    }
+
+    /// Websites the sandbox refused, from its own notes in the transcript.
+    static func blockedSites(_ transcript: String) -> [String] {
+        guard let note = try? NSRegularExpression(pattern: #"deny network-outbound ([A-Za-z0-9.-]{1,200}):\d+"#) else { return [] }
+        let text = transcript as NSString
+        var seen = Set<String>()
+        return note.matches(in: transcript, range: NSRange(location: 0, length: text.length)).map { text.substring(with: $0.range(at: 1)).lowercased() }
+            .filter { seen.insert($0).inserted }
     }
 }
 
@@ -175,8 +248,10 @@ final class ClaudeCode {
 nonisolated final class RunningProcess: @unchecked Sendable {
     private let process: Process
     private let lock = NSLock()
+    private let wholeGroup: Bool
     private var expired = false
-    init(_ process: Process) { self.process = process }
+    /// `wholeGroup`: stopping asks everything in the process's group to end, not only the process itself.
+    init(_ process: Process, wholeGroup: Bool = false) { self.process = process; self.wholeGroup = wholeGroup }
 
     var timedOut: Bool { lock.withLock { expired } }
 
@@ -190,7 +265,8 @@ nonisolated final class RunningProcess: @unchecked Sendable {
     func stop(timedOut: Bool) {
         lock.withLock { if timedOut { expired = true } }
         guard process.isRunning else { return }
-        process.terminate()
+        let id = process.processIdentifier
+        if wholeGroup, id > 1, id != getpgrp() { kill(-id, SIGTERM) } else { process.terminate() }
         let process = process
         DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }

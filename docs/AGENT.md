@@ -175,6 +175,24 @@ Bimo's AI gives the work to Claude Code, runs the result, looks at it, and sends
 
 **Honest results.** If the last command failed, or a page last opened with errors, the task cannot count as completed. Changed code goes back to "not run or tested".
 
+## Claude skills (`ClaudeSkills`, tool `use_claude_skill`)
+
+Bimo can have Claude Code carry out a skill the user installed for it, for example `brag`, which makes a launch video. Skills need commands, so this is the only place where Claude Code gets its command tool.
+
+- **Which skills.** The user's own (`~/.claude/skills`, and those synced from claude.ai) and those of plugins that are switched on. `--restricted` leaves the user's own skills out, so a fresh copy is handed over as a plugin called `personal`.
+- **Where.** In a folder of Bimo's Projects, or in a clean Git project if the skill has to change it. What the work is about is the `source`: Claude can read it, not change it. `source` is required, because without it Claude would invent things about a project it has not seen. Git projects whose name is in the request are found in the usual folders and named to the AI.
+- **The walls** are Claude Code's own sandbox (also macOS's `sandbox-exec`), set by `ClaudeSkills.settings`:
+  - Commands and file tools change only the project folder and Bimo's tools folder. They read those, the source and the skills, nothing else in the home folder. `.env` files and keys are closed, `.git` cannot be written.
+  - Claude cannot run a command outside the sandbox (`allowUnsandboxedCommands` is off), and nothing runs if the sandbox cannot start.
+  - Websites: a short list for programs and fonts (`usualSites`). Others must be named in `websites` and are shown in the question. Blocked ones are reported back. A listed website could still receive what Claude reads.
+  - No web tools, MCP servers or hooks: those work outside the sandbox.
+  - Downloaded programs are kept in `~/Library/Caches/DesktopBuddy/ClaudeSkills`, never in the user's own npm cache, where they could run later without walls.
+- **This Mac's ports are open** to these commands, because video tools show their pages from a small local server. So Bimo's browser, where the user may be signed in, is closed first and stays closed until the skill ends. Other local servers of the user's can be reached.
+- **Asked every time** (`claudeSkill`, a hard gate; Face ID on the iPhone). Single commands are not asked.
+- **Ends** after 90 minutes, on Stop, or when Bimo quits, with everything it started.
+- **Checked.** What was made is read from the disk. A video must open; its length, size and sound are reported.
+- The installed Google Chrome does not start inside the sandbox. Tools that download their own headless browser work.
+
 ## Commit and push (`GitHub`, tool `commit_and_push`)
 
 - **Only what the user saw.** The files are staged in a second index and written as a Git tree. The user sees every changed line, the repository, the branch, the message and earlier commits that would go up too, and is asked every time (`publishCode`, a hard gate; Face ID on the iPhone). After the yes everything is compared again; if anything changed, the user is asked again. The commit is made from that tree, so the project's own hooks do not run.
@@ -185,7 +203,7 @@ Bimo's AI gives the work to Claude Code, runs the result, looks at it, and sends
 
 ## Checks against false success
 
-The AI's "completed" is compared with the journal (`TaskCheck`). It is refused once, with the reasons, when the user asked for Claude and `build_software` did not run, when a change was asked for in a project and no file changed, or when a push was asked for and none worked. If the AI still says "completed", the task ends as partly done or failed, and the reasons are shown and remembered. A failed commit or push is made up for only by one that works, not by a command that just looks (`git status`).
+The AI's "completed" is compared with the journal (`TaskCheck`). It is refused once, with the reasons, when the user asked for Claude and `build_software` did not run, when a Claude skill was asked for and not used, when a video was asked for and there is no video file, when a change was asked for in a project and no file changed, or when a push was asked for and none worked. If the AI still says "completed", the task ends as partly done or failed, and the reasons are shown and remembered. A failed commit or push is made up for only by one that works, not by a command that just looks (`git status`).
 
 ## iPhone app (remote)
 
@@ -254,7 +272,7 @@ Other variables:
 - **Browser without AI.** `BUDDY_BROWSER_SMOKE="search:<query>|open:<url>|find:<word>|type:<field label>=<text>|click:<label>|download:<url>|shot:<name>"` runs the real browser tools step by step and prints what the AI would see.
 - **Apps without AI.** Start the app with `open -n -W --env … --stdout <file>`, because from a terminal macOS checks the terminal's permission instead. `BUDDY_APP_SMOKE="allow:60|open:TextEdit|menu:File>New|type:text area=Hello|find:Hello"` runs the real app tools (needs Accessibility). `BUDDY_AGENT_APPS=TextEdit:Notes` approves apps in an AI run.
 - **App tests.** `AppControlTests` cover the rules, the engine with a pretend app, and the real driver reading, clicking and typing in a window of the test process (which needs no permission).
-- **Coding tests.** `ClaudeCodeTests` use a small script in place of Claude Code. `TEST_RUNNER_BUDDY_LIVE_CLAUDE=1 xcodebuild … test` also runs the real one, which uses a little of your plan. In an AI run, `BUDDY_AGENT_CODE=1` approves it.
+- **Coding tests.** `ClaudeCodeTests` use a small script in place of Claude Code. `TEST_RUNNER_BUDDY_LIVE_CLAUDE=1 xcodebuild … test` also runs the real one, which uses a little of your plan. `ClaudeSkillTests.realWalls` is one of these: the real Claude Code tries to get out of the sandbox. Run it after changing the walls or updating Claude Code. In an AI run, `BUDDY_AGENT_CODE=1` approves it.
 - **Hardening tests.** `HardeningTests`: hostile numbers, files and pages; lost connections, low memory, a disk that cannot be written; a 400-step task whose steps must stay under 0.1 s.
 - **Browser tests.** `BrowserIntegrationTests` drive real headless Chrome against `Tests/Fixtures/TestSite`, served by Python's built-in web server. They cover a multi-step search → result → job page → application form flow; a submit click the user denies, confirmed from the server log that nothing was posted; a password field that is never typed into; an injected page; 404, refused-connection and PDF-download handling; new-window links; and cancelling a page load.
 - **Screenshots.** `BUDDY_SNAPSHOT_UI=<dir>` also renders the task window and the Agent settings.

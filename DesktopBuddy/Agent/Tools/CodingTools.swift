@@ -43,6 +43,21 @@ private func projectFolder(_ input: ToolInput, _ context: ToolContext, mustExist
     return url
 }
 
+/// The user's own project must have nothing uncommitted when a task first changes it, so Git can restore everything.
+private func checkCanUndo(_ folder: URL, _ context: ToolContext) async throws {
+    let coder = try coder(context)
+    guard !isOwnProject(folder, context), !coder.hasOpened(folder, task: context.taskID) else { return }
+    // The changes that are not committed are from the tasks this one replies to, and from nobody else.
+    if context.earlierProjects.contains(folder.path), coder.isAsLeft(folder) { return }
+    // Sandboxed too: a project's Git settings can name programs to run.
+    let status = try await coder.runner.run("git -c core.fsmonitor=false status --porcelain", in: folder)
+    guard status.succeeded else { throw ToolError.failed("Git could not check \(context.display(folder)): \(status.output.suffix(300))") }
+    let open = status.output.split(separator: "\n").filter { $0.range(of: "^[ MTADRCU?]{2} ", options: .regularExpression) != nil && !$0.hasSuffix(".DS_Store") }
+    guard open.isEmpty else {
+        throw ToolError.notAllowed("\(context.display(folder)) has \(open.count) change(s) that are not committed to Git. Bimo starts only from a clean project, so that its changes can be undone. Ask the user in next_steps to commit or stash them first.")
+    }
+}
+
 struct BuildSoftwareTool: AgentTool {
     let name = "build_software"
     let description = """
@@ -69,21 +84,6 @@ struct BuildSoftwareTool: AgentTool {
         let folder = try projectFolder(input, context, mustExist: false)
         try await checkCanUndo(folder, context)
         return [PermissionRequest(category: .codingAgent, scope: folder.path, action: "Let Claude Code write and change files in \(context.display(folder))")]
-    }
-
-    /// The user's own project must have nothing uncommitted when a task first changes it, so Git can restore everything.
-    private func checkCanUndo(_ folder: URL, _ context: ToolContext) async throws {
-        let coder = try coder(context)
-        guard !isOwnProject(folder, context), !coder.hasOpened(folder, task: context.taskID) else { return }
-        // The changes that are not committed are from the tasks this one replies to, and from nobody else.
-        if context.earlierProjects.contains(folder.path), coder.isAsLeft(folder) { return }
-        // Sandboxed too: a project's Git settings can name programs to run.
-        let status = try await coder.runner.run("git -c core.fsmonitor=false status --porcelain", in: folder)
-        guard status.succeeded else { throw ToolError.failed("Git could not check \(context.display(folder)): \(status.output.suffix(300))") }
-        let open = status.output.split(separator: "\n").filter { $0.range(of: "^[ MTADRCU?]{2} ", options: .regularExpression) != nil && !$0.hasSuffix(".DS_Store") }
-        guard open.isEmpty else {
-            throw ToolError.notAllowed("\(context.display(folder)) has \(open.count) change(s) that are not committed to Git. Bimo starts only from a clean project, so that its changes can be undone. Ask the user in next_steps to commit or stash them first.")
-        }
     }
 
     func run(_ input: ToolInput, _ context: ToolContext) async throws -> ToolResult {
@@ -120,6 +120,129 @@ struct BuildSoftwareTool: AgentTool {
         }
         if run.isError { return ToolResult(forModel: "Claude Code reported a problem.\n" + facts + told + refused, isError: true, outputs: outputs, modifiedPaths: total > 0 ? [folder.path] : [], verification: note, apps: ["Claude Code"]) }
         return ToolResult(forModel: facts + told + refused, outputs: outputs, modifiedPaths: total > 0 ? [folder.path] : [], verification: total > 0 ? note : "No files changed", apps: ["Claude Code"])
+    }
+}
+
+/// Has Claude Code carry out one of the user's installed skills, with commands, behind the walls of `ClaudeSkills`.
+struct UseClaudeSkillTool: AgentTool {
+    let name = "use_claude_skill"
+    let description = """
+    Have Claude Code carry out one of the user's installed Claude skills, e.g. one that makes videos, slides or designs. Use it when \
+    the user asks for a Claude skill, or for something your other tools cannot make (such as a video) and a skill can. Claude runs \
+    the commands it needs and makes the finished files. This can take many minutes. Call it with skill "list" to see what is installed.
+    """
+    var schema: JSONValue {
+        Schema.object([
+            "skill": Schema.string("Name of the skill, e.g. 'brag' or 'hyperframes:slideshow', or 'list'."),
+            "instructions": Schema.string("What to make, in full: what it is about, for whom, and every wish of the user (length, style, format)."),
+            "project": Schema.string("Where Claude works and puts the results: a new short name, e.g. 'bimo-launch-video'. Only if the skill must change an existing project, that project's path."),
+            "source": Schema.string("Path of the folder the work is about, e.g. the project a video is for: '~/code/shop'. Claude may read it but not change it, and sees nothing else of this Mac. 'none' only if it is about nothing on this Mac."),
+            "websites": Schema.array(Schema.string("e.g. api.example.com"), "More websites the skill needs. Only after it reported them as blocked, or if the user named them."),
+            "continue_previous": Schema.boolean("Go on with the earlier work in this project, e.g. to change the video. Default false."),
+        ], required: ["skill", "source"])
+    }
+    var isMutating: Bool { true }
+
+    private func wantsList(_ input: ToolInput) -> Bool { input.optionalString("skill")?.lowercased() == "list" }
+
+    func summary(_ input: ToolInput, _ context: ToolContext) -> String {
+        wantsList(input) ? "Look up the installed Claude skills" : "Use the Claude skill “\(input.optionalString("skill") ?? "")” in “\(input.optionalString("project") ?? "a project")”"
+    }
+
+    private struct Job { var skill: ClaudeSkill, instructions: String, folder: URL, source: URL?, sites: [String] }
+
+    private func job(_ input: ToolInput, _ context: ToolContext) throws -> Job {
+        let skills = try coder(context).skills.installed(), wanted = try input.string("skill")
+        guard let skill = ClaudeSkills.find(wanted, in: skills) else {
+            throw ToolError.failed("There is no installed Claude skill “\(wanted)”. \(Self.list(skills, short: context.compactPages))")
+        }
+        let folder = try projectFolder(input, context, mustExist: false)
+        // Asked for, because without it Claude would make something up about a project it has never seen.
+        guard let place = input.optionalString("source")?.trimmingCharacters(in: .whitespaces) else {
+            throw ToolError.invalidInput("'source' is required: the path of the project or folder this is about, because Claude sees nothing else. Look for it with find_files if you do not know it. 'none' only if it is about nothing on this Mac.")
+        }
+        var source = place.lowercased() == "none" ? nil : try context.paths.resolve(place)
+        if source == folder { source = nil }
+        if let source {
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: source.path, isDirectory: &isFolder), isFolder.boolValue else { throw ToolError.failed("'source' \(context.display(source)) is not a folder.") }
+            guard !PathPolicy.isInside(folder, folder: source), !PathPolicy.isInside(source, folder: folder) else {
+                throw ToolError.invalidInput("'source' and 'project' must not be inside each other. Give a smaller source folder.")
+            }
+        }
+        for path in [folder, source].compactMap({ $0?.path }) where ClaudeSkills.hasRuleCharacters(path) {
+            throw ToolError.notAllowed("Claude skills cannot work with “\(path)”, because its name has one of these characters: * ? [ ] { } ( ) ! \\. Use another name.")
+        }
+        return Job(skill: skill, instructions: try input.string("instructions"), folder: folder, source: source,
+                   sites: try input.strings("websites").prefix(20).map(ClaudeSkills.checkSite))
+    }
+
+    static func list(_ skills: [ClaudeSkill], short: Bool) -> String {
+        guard !skills.isEmpty else { return "The user has no Claude skills installed." }
+        return "Installed: " + (short ? skills.map(\.name).joined(separator: ", ") : "\n" + skills.map { "- \($0.name): \($0.summary.prefix(160))" }.joined(separator: "\n"))
+    }
+
+    func permissions(_ input: ToolInput, _ context: ToolContext) async throws -> [PermissionRequest] {
+        guard try coder(context).executable != nil else {
+            throw ToolError.failed("Claude Code is not installed. The user can get it from claude.com/claude-code and sign in once. Say this in next_steps.")
+        }
+        if wantsList(input) { return [] }
+        let job = try job(input, context)
+        try await checkCanUndo(job.folder, context)
+        var action = "Let Claude use the skill “\(job.skill.name)” in \(context.display(job.folder)) and run commands there by itself"
+        if let source = job.source { action += ". It may read \(context.display(source)), but not change it" }
+        action += ". Websites: \((job.sites + ["the usual ones for programs and fonts (\(ClaudeSkills.usualSites.joined(separator: ", ")))"]).joined(separator: ", "))"
+        return (job.source.map { [PermissionRequest(category: .fileRead, scope: $0.path, action: "Let Claude read \(context.display($0))")] } ?? [])
+            + [PermissionRequest(category: .claudeSkill, scope: job.folder.path, action: action)]
+    }
+
+    func run(_ input: ToolInput, _ context: ToolContext) async throws -> ToolResult {
+        let coder = try coder(context)
+        if wantsList(input) { return ToolResult(forModel: Self.list(coder.skills.installed(), short: context.compactPages)) }
+        let job = try job(input, context), folder = job.folder
+        try await checkCanUndo(folder, context)
+        coder.markOpened(folder, task: context.taskID)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let before = ProjectSnapshot(folder)
+        defer { context.browser?.release() }
+        try await context.browser?.holdClosed()
+        let run = try await coder.runSkill(job.skill, instructions: job.instructions, in: folder, source: job.source, sites: job.sites,
+                                           continuing: input.bool("continue_previous", default: false) && before.count > 0, activity: context.activity)
+        let after = ProjectSnapshot(folder), (added, changed, removed) = after.changes(since: before)
+        coder.leave(folder, after)
+        let total = added.count + changed.count + removed.count
+        // Pages, scripts and single frames are on the way to the result; the files nearest to the top are the result.
+        let made = Self.results(added + changed)
+        var outputs: [TaskOutput] = [], videos = ""
+        for path in made.filter(VideoCheck.isVideo).prefix(3) {
+            let url = folder.appendingPathComponent(path), check = await VideoCheck.check(url)
+            outputs.append(TaskOutput(path: url.path, kind: .video, verified: check.ok, verification: check.note, createdAt: .now))
+            videos += "Video \(context.display(url)): \(check.note)\n"
+        }
+        let note = "\(added.count) new, \(changed.count) changed, \(removed.count) removed (checked on disk)"
+        if total > 0, outputs.isEmpty { outputs = [TaskOutput(path: folder.path, kind: .folder, verified: after.count > 0, verification: note + "; contents not checked", createdAt: .now)] }
+        var text = "Checked on disk in \(context.display(folder)): \(total == 0 ? "no files changed." : note + ".")\n" + videos
+        let others = made.filter { !VideoCheck.isVideo($0) }
+        if !others.isEmpty { text += "Files that look like results: \(others.prefix(30).joined(separator: ", "))\n" }
+        if !run.blockedSites.isEmpty {
+            text += "Blocked websites: \(run.blockedSites.prefix(10).joined(separator: ", ")). Only if the work failed because of this, call again with them in 'websites' and continue_previous true; the user is asked.\n"
+        }
+        if !run.denied.isEmpty { text += "Refused tools: \(Set(run.denied).sorted().joined(separator: ", ")).\n" }
+        text += "\nClaude's own account (not checked by Bimo):\n\(run.summary.prefix(context.compactPages ? 1500 : 4000))"
+        let broken = outputs.contains { !$0.verified }
+        if total > 0, !run.isError { text += "\n\nGive the finished files as full paths in 'outputs' of finish_task." }
+        return ToolResult(forModel: (run.isError ? "Claude reported a problem.\n" : total == 0 ? "Nothing was made.\n" : "") + text, isError: run.isError || total == 0 || broken, outputs: outputs,
+                          modifiedPaths: total > 0 ? [folder.path] : [], verification: outputs.first { $0.kind == .video }?.verification ?? (total > 0 ? note : "No files changed"), apps: ["Claude Code"])
+    }
+
+    /// Finished files among everything that was made, nearest to the top first.
+    static func results(_ files: [String]) -> [String] {
+        let kinds = VideoCheck.extensions.union(["gif", "png", "jpg", "jpeg", "svg", "pdf", "pptx", "docx", "xlsx", "mp3", "wav", "m4a", "txt", "md", "html"])
+        let onTheWay: Set<String> = ["work", "tmp", "temp", "composition", "src", "assets", "public", "frames", "media", "references", "skills", "node_modules", "stills", "snapshots"]
+        return files.filter { path in
+            let parts = path.lowercased().split(separator: "/").map(String.init)
+            return kinds.contains((path as NSString).pathExtension.lowercased()) && !parts.dropLast().contains { onTheWay.contains($0) || $0.hasPrefix(".") }
+        }.sorted { ($0.count { $0 == "/" }, $0) < ($1.count { $0 == "/" }, $1) }
     }
 }
 

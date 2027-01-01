@@ -3,7 +3,7 @@ import Observation
 
 /// Kinds of access the agent can ask for.
 enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
-    case fileRead, fileWrite, fileDelete, appRead, appControl, sensitiveAppAction, browser, browserAction, codingAgent, terminal, publishCode, systemSettings, externalCommunication
+    case fileRead, fileWrite, fileDelete, appRead, appControl, sensitiveAppAction, browser, browserAction, codingAgent, claudeSkill, terminal, publishCode, systemSettings, externalCommunication
 
     var id: String { rawValue }
 
@@ -18,6 +18,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .browser: "Visit websites"
         case .browserAction: "Click and type on a website"
         case .codingAgent: "Build software with Claude Code"
+        case .claudeSkill: "Use a Claude skill"
         case .terminal: "Run commands"
         case .publishCode: "Commit and push code"
         case .systemSettings: "Change system settings"
@@ -36,6 +37,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .browser: "globe"
         case .browserAction: "cursorarrow.click"
         case .codingAgent: "hammer"
+        case .claudeSkill: "wand.and.stars"
         case .terminal: "terminal"
         case .publishCode: "arrow.up.circle"
         case .systemSettings: "gearshape"
@@ -55,6 +57,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .browser: "Bimo reads web pages in its own Chrome profile (not yours). Nothing is clicked, typed or sent."
         case .browserAction: "Bimo needs to click links and buttons or fill in fields on this site. Anything that sends, submits or buys is asked separately."
         case .codingAgent: "Claude Code reads and edits files in this project folder only. The instructions and project files are sent to Anthropic, and it uses your Claude plan. Claude Code cannot run commands."
+        case .claudeSkill: "Claude works on its own and runs commands without asking about each one. They are walled off: they can change only the folder named here, and cannot read your other files, control apps or use your passwords. They can reach the websites named here and other programs' ports on this Mac. What Claude reads is sent to Anthropic, and it uses your Claude plan, for a video quite a lot of it."
         case .terminal: "The command is walled off: it can change only this project folder and cannot read your other files, control apps or use your passwords."
         case .publishCode: "Exactly these changes are committed. When they are pushed, everyone who can see the repository on GitHub can see them, and a website connected to it may update."
         case .systemSettings: "This changes how your Mac is set up."
@@ -65,7 +68,7 @@ enum PermissionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Hard gates are asked every single time and can never be granted permanently.
     var isHardGate: Bool {
         switch self {
-        case .fileDelete, .sensitiveAppAction, .terminal, .publishCode, .systemSettings, .externalCommunication: true
+        case .fileDelete, .sensitiveAppAction, .claudeSkill, .terminal, .publishCode, .systemSettings, .externalCommunication: true
         default: false
         }
     }

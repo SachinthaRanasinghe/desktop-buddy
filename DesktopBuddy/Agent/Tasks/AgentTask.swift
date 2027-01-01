@@ -44,7 +44,7 @@ struct TaskStep: Codable, Equatable, Identifiable, Sendable {
 }
 
 enum OutputKind: String, Codable, Sendable, CaseIterable {
-    case report, document, pdf, spreadsheet, text, code, folder, other
+    case report, document, pdf, spreadsheet, text, code, video, folder, other
 
     var title: String {
         switch self {
@@ -54,6 +54,7 @@ enum OutputKind: String, Codable, Sendable, CaseIterable {
         case .spreadsheet: "Spreadsheets"
         case .text: "Text and Markdown"
         case .code: "Code"
+        case .video: "Videos"
         case .folder: "Folders"
         case .other: "Other files"
         }
@@ -67,6 +68,7 @@ enum OutputKind: String, Codable, Sendable, CaseIterable {
         case .spreadsheet: "tablecells"
         case .text: "text.alignleft"
         case .code: "chevron.left.forwardslash.chevron.right"
+        case .video: "film"
         case .folder: "folder"
         case .other: "doc"
         }
@@ -81,6 +83,7 @@ enum OutputKind: String, Codable, Sendable, CaseIterable {
         case "md", "txt", "markdown": return .text
         case "swift", "js", "ts", "tsx", "jsx", "py", "html", "css", "json", "java", "go", "rb", "rs", "c", "cpp", "h", "sh":
             return .code
+        case let ext where VideoCheck.extensions.contains(ext): return .video
         default: return .other
         }
     }

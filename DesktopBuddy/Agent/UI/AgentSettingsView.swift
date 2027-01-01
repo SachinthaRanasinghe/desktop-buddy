@@ -129,7 +129,7 @@ struct AgentSettingsView: View {
             }
 
             Section {
-                Toggle("Let Bimo build software with Claude Code", isOn: Binding(get: { settings.codingEnabled },
+                Toggle("Let Bimo use Claude Code for software and skills", isOn: Binding(get: { settings.codingEnabled },
                                                                                  set: { settings.codingEnabled = $0; controller.codingSettingsChanged() }))
                 LabeledContent("Claude Code") {
                     if ClaudeCode.find() != nil {
@@ -144,6 +144,9 @@ struct AgentSettingsView: View {
                 instructions and project files are sent to Anthropic. It works in ~/Documents/Bimo/Projects, or in a Git project of \
                 yours that you name, after you approve each one. Bimo asks before every command it runs to test the result, and walls \
                 commands off from the rest of your Mac.
+
+                Bimo can also have Claude use the skills you installed for it, for example to make a video. Claude then runs commands \
+                by itself, behind the same kind of wall. Bimo asks every time, and closes his own browser meanwhile.
                 """)
             }
 

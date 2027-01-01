@@ -38,6 +38,26 @@ struct AgentWorkspace: Sendable {
         return candidate
     }
 
+    /// Git projects in the usual places whose name is in the request ("my desktop buddy project" → ~/projects/desktop-buddy).
+    /// Only names are looked at; reading a project still needs the user's approval.
+    static func projects(namedIn request: String, home: URL, own: URL) -> [URL] {
+        func words(_ text: String) -> String { " " + text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") + " " }
+        let fm = FileManager.default, asked = words(request)
+        let places = [own] + ["projects", "code", "developer", "dev", "src", "git", "repos", "github", "workspace", "sites", "documents/github"].map { home.appendingPathComponent($0, isDirectory: true) }
+        var found = places.flatMap { place -> [URL] in
+            // Real spelling of the folder, for people and for path rules.
+            let folder = place.resolvingSymlinksInPath()
+            return ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []).filter {
+                let name = words($0.lastPathComponent)
+                return name.count > 5 && asked.contains(name) && ($0.deletingLastPathComponent().path == own.resolvingSymlinksInPath().path || fm.fileExists(atPath: $0.appendingPathComponent(".git").path))
+            }
+        }
+        // "desktop-buddy" is meant, not also "desktop".
+        let names = Set(found.map { words($0.lastPathComponent) })
+        found.removeAll { let name = words($0.lastPathComponent); return names.contains { $0 != name && $0.contains(name) } }
+        return Array(found.sorted { $0.lastPathComponent.count > $1.lastPathComponent.count }.prefix(5))
+    }
+
     /// A file-system-safe name: no slashes or colons, at most 50 characters.
     static func safeName(_ text: String) -> String {
         let cleaned = text.replacingOccurrences(of: "~/", with: "").map { "/:\\\0\n\r\t~".contains($0) ? "-" : $0 }

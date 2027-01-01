@@ -82,6 +82,13 @@ import Testing
         #expect(Date().timeIntervalSince(start) < 8)
     }
 
+    /// Without protection this ends the whole test process.
+    @Test func survivesAProgramThatDoesNotListen() async throws {
+        let coder = ClaudeCode(executable: try fake("exec 0<&-; \(ok)"))
+        let run = try await coder.run(String(repeating: "long ", count: 100_000), in: FileManager.default.temporaryDirectory, continuing: false)
+        #expect(run.summary == "Built it.")
+    }
+
     @Test func showsWhatItIsDoing() async throws {
         #expect(ClaudeCode.activity(#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"/a/b/index.html"}}]}}"#) == "Writing index.html")
         #expect(ClaudeCode.activity(#"{"type":"result","result":"x"}"#) == nil)

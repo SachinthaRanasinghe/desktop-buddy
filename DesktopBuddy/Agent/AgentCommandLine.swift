@@ -236,7 +236,7 @@ enum AgentCommandLine {
                 case .fileDelete: return inside && allowTrash
                 case .browser, .browserAction: return allowWeb
                 case .appRead, .appControl: return allowedApps.contains(request.scope) || (request.scope == AppScope.runningList && !allowedApps.isEmpty)
-                case .codingAgent, .terminal: return coder.allowed
+                case .codingAgent, .claudeSkill, .terminal: return coder.allowed
                 case .publishCode: return inside && env["BUDDY_AGENT_ALLOW_PUSH"] == "1"
                 case .externalCommunication, .sensitiveAppAction:
                     return allowSubmit && (!AppScope.isApp(request.scope) || allowedApps.contains(request.scope))
